@@ -51,6 +51,17 @@ describe('farms and permissions', () => {
     expect((await owner.get('/api/farms')).body).toHaveLength(3);
     expect((await owner.get('/api/farms?includeArchived=1')).body).toHaveLength(4);
   });
+  it('a retried offline farm or field upload is saved once', async () => {
+    const a = await owner.post('/api/farms', { name: 'Retry Farm', clientId: 'off-farm-1' });
+    const b = await owner.post('/api/farms', { name: 'Retry Farm', clientId: 'off-farm-1' });
+    expect([a.status, b.status]).toEqual([201, 200]);
+    expect(b.body.id).toBe(a.body.id);
+    const f1 = await owner.post('/api/crops/fields', { farmId: a.body.id, name: 'Plot A', clientId: 'off-field-1' });
+    const f2 = await owner.post('/api/crops/fields', { farmId: a.body.id, name: 'Plot A', clientId: 'off-field-1' });
+    expect([f1.status, f2.status]).toEqual([201, 200]);
+    expect(f2.body.id).toBe(f1.body.id);
+    await owner.post(`/api/farms/${a.body.id}/archive`, {});
+  });
   it('owner can add an animal type without code changes', async () => {
     const r = await owner.post('/api/species', { name: 'Rabbits', singularName: 'Rabbit', youngName: 'Kit' });
     expect(r.status).toBe(201);
@@ -109,6 +120,9 @@ describe('animals, births, family and deaths', () => {
   });
   it('ranks parents by how many of their young die', async () => {
     const r = (await owner.get(`/api/stats/deaths-by-parent?speciesId=${w.pigs.id}&months=60`)).body;
+    const all = (await owner.get('/api/stats/deaths-by-parent?months=60')).body;
+    expect(all.parents.length).toBeGreaterThanOrEqual(r.parents.length);
+    expect(all.parents[0].species.name).toBeTruthy();
     const mum = r.parents.find((p: { parent: { tag: string } }) => p.parent.tag === 'S-014');
     expect(mum).toMatchObject({ role: 'MOTHER', litters: 2, bornAlive: 21, died: 2 });
     expect(r.totalDied).toBe(2);

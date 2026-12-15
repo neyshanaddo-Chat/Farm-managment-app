@@ -41,7 +41,8 @@ cropsRouter.get('/fields', h(async (req, res) => {
 }));
 cropsRouter.post('/fields', h(async (req, res) => {
   manager(req.user);
-  const b = fieldBody.parse(req.body);
+  const b = fieldBody.extend({ clientId: z.string().optional() }).parse(req.body);
+  if (b.clientId) { const dup = await prisma.field.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
   await assertFarm(req.user, b.farmId);
   res.status(201).json(await prisma.field.create({ data: { ...b, organizationId: orgId(req.user) } }));
 }));

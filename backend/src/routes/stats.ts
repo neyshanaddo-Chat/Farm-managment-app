@@ -63,14 +63,14 @@ statsRouter.get('/species/:speciesId', h(async (req, res) => {
 
 // Which mothers and fathers lose the most young. Default: last 12 months.
 statsRouter.get('/deaths-by-parent', h(async (req, res) => {
-  const q = z.object({ speciesId: z.string(), months: z.coerce.number().int().min(1).max(120).default(12) }).parse(req.query);
+  const q = z.object({ speciesId: z.string().optional(), months: z.coerce.number().int().min(1).max(120).default(12) }).parse(req.query);
   const scope = await farmScope(req.user, qStr(req.query.farmId));
   const since = new Date(); since.setUTCMonth(since.getUTCMonth() - q.months);
   const litters = await prisma.litter.findMany({
-    where: { ...scope, speciesId: q.speciesId, bornOn: { gte: since } },
-    include: { mother: { select: { id: true, tag: true, name: true } }, father: { select: { id: true, tag: true, name: true } }, deaths: { select: { count: true } } },
+    where: { ...scope, ...(q.speciesId ? { speciesId: q.speciesId } : {}), bornOn: { gte: since } },
+    include: { mother: { select: { id: true, tag: true, name: true } }, father: { select: { id: true, tag: true, name: true } }, deaths: { select: { count: true } }, species: { select: { id: true, name: true } } },
   });
-  type Row = { parent: { id: string; tag: string; name: string | null }; role: 'MOTHER' | 'FATHER'; litters: number; bornAlive: number; died: number };
+  type Row = { species: { id: string; name: string }; parent: { id: string; tag: string; name: string | null }; role: 'MOTHER' | 'FATHER'; litters: number; bornAlive: number; died: number };
   const rows = new Map<string, Row>();
   let allBorn = 0, allDied = 0;
   for (const l of litters) {
@@ -78,7 +78,7 @@ statsRouter.get('/deaths-by-parent', h(async (req, res) => {
     allBorn += l.bornAlive; allDied += died;
     for (const [p, role] of [[l.mother, 'MOTHER'], [l.father, 'FATHER']] as const) {
       if (!p) continue;
-      const row = rows.get(p.id) ?? { parent: p, role, litters: 0, bornAlive: 0, died: 0 };
+      const row = rows.get(p.id) ?? { species: l.species, parent: p, role, litters: 0, bornAlive: 0, died: 0 };
       row.litters++; row.bornAlive += l.bornAlive; row.died += died;
       rows.set(p.id, row);
     }

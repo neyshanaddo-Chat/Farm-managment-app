@@ -21,7 +21,7 @@ littersRouter.get('/', h(async (req, res) => {
   };
   const litters = await prisma.litter.findMany({
     where, orderBy: { bornOn: 'desc' }, take: Math.min(Number(req.query.limit ?? 100), 500),
-    include: { mother: brief, father: brief, farm: { select: { id: true, name: true } }, deaths: { select: { count: true } }, _count: { select: { offspring: true } } },
+    include: { mother: brief, father: brief, farm: { select: { id: true, name: true } }, species: { select: { id: true, name: true } }, deaths: { select: { count: true } }, _count: { select: { offspring: true } } },
   });
   res.json(litters.map(({ deaths, _count, ...l }) => {
     const died = deaths.reduce((n, d) => n + d.count, 0);

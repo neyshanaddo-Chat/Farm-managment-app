@@ -1,10 +1,10 @@
 name: frontend
 on:
   pull_request:
-    paths: ['frontend/**', '.github/workflows/frontend.yml']
+    paths: ['frontend/**', 'backend/**', '.github/workflows/frontend.yml']
   push:
     branches: [main]
-    paths: ['frontend/**', '.github/workflows/frontend.yml']
+    paths: ['frontend/**', 'backend/**', '.github/workflows/frontend.yml']
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,3 +20,42 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+  # Clicks through the built app in a real browser, against the real backend and a real database.
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: farm
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/farm
+      JWT_SECRET: only-for-this-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start the backend with demo data
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma migrate deploy
+          npm run build
+          npm run db:seed
+          nohup npm start > /tmp/api.log 2>&1 &
+      - name: Build and serve the app
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          nohup npx vite preview --port 4173 > /tmp/web.log 2>&1 &
+          curl -s --retry 30 --retry-delay 1 --retry-all-errors --fail http://localhost:4173/api/health
+      - name: Click through the app
+        working-directory: frontend
+        run: node e2e/smoke.mjs
+      - if: failure()
+        run: tail -50 /tmp/api.log /tmp/web.log

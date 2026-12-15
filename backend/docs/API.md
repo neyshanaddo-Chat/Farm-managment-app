@@ -46,7 +46,7 @@ Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` 
 ## Animals
 | Method | Path | Body / query |
 |---|---|---|
-| GET | `/animals` | `?farmId&speciesId&status=ALIVE&sex&search&limit&offset` returns `{ items, total }` |
+| GET | `/animals` | `?farmId&speciesId&status=ALIVE&sex&search&limit&offset` returns `{ items, total }`. Each item includes `mother`, `father`, `species { id, name }` and `farm { id, name }` |
 | GET | `/animals/:id` | Animal with `mother` and `father` (each with their own parents), `offspring`, `littersAsMother`, `littersAsFather`, `deaths`, `offspringSummary { litters, bornAlive, died, deathRate }` |
 | POST | `/animals` | `{ farmId, speciesId, tag, name?, sex?, breed?, birthDate?, motherId?, fatherId?, notes?, clientId? }` |
 | PATCH | `/animals/:id` | same (no speciesId), plus `status: ALIVE, SOLD or TRANSFERRED`. Changing `farmId` moves the animal. |

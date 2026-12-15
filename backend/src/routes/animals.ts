@@ -51,7 +51,7 @@ animalsRouter.get('/', h(async (req, res) => {
   const take = Math.min(Number(req.query.limit ?? 200), 500);
   const skip = Number(req.query.offset ?? 0);
   const [items, total] = await Promise.all([
-    prisma.animal.findMany({ where, take, skip, orderBy: [{ tag: 'asc' }], include: { mother: brief, father: brief } }),
+    prisma.animal.findMany({ where, take, skip, orderBy: [{ tag: 'asc' }], include: { mother: brief, father: brief, species: { select: { id: true, name: true } }, farm: { select: { id: true, name: true } } } }),
     prisma.animal.count({ where }),
   ]);
   res.json({ items, total });

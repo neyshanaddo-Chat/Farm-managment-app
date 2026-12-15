@@ -129,6 +129,8 @@ describe('animals, births, family and deaths', () => {
   });
   it('hand cannot see animals on farms they are not on; outsiders get not found', async () => {
     const volPig = (await owner.get(`/api/animals?farmId=${w.vol.id}`)).body.items[0];
+    expect(volPig.species.name).toBe(w.pigs.name);
+    expect(volPig.farm.id).toBe(w.vol.id);
     expect((await hand.get(`/api/animals/${volPig.id}`)).status).toBe(403);
     expect((await outsider.get(`/api/animals/${sow}`)).status).toBe(404);
     expect((await hand.get('/api/animals')).body.items.every((a: { farmId: string }) => a.farmId === w.ash.id)).toBe(true);

@@ -134,3 +134,5 @@ h1,h2,p,dl,dd,figure,ol,ul{margin:0;padding:0}ol,ul{list-style:none}small{font-s
 .icon.bin{color:#a82c2c;flex:none}.bin-cell{padding:0 6px;width:52px}.confirm{display:grid;gap:12px;padding-bottom:8px}.confirm p{font-size:17px;margin-bottom:6px}.leave{width:100%;display:grid;gap:8px;padding:12px 0}
 .notice .undo{margin-left:auto;padding:0 12px;font-size:16px;font-weight:800;text-decoration:underline;text-underline-offset:3px;color:inherit}.notice .undo+.dismiss{margin-left:0}
 @media(min-width:900px){.danger-link{min-height:44px;justify-self:start}}
+/* One labelled example in an empty section */
+.example{margin-top:14px;padding:12px 16px 14px;border:2px dashed #b9c9be;border-radius:18px;background:#f7faf8}.example header{display:flex;align-items:center;justify-content:space-between}.example-body{display:flex;align-items:center;gap:12px;padding:4px 0 10px;opacity:.75}.example-body b{display:block;font-size:17px}.example-body small{display:block}.example+.primary.add{margin-top:14px}

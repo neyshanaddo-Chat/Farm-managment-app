@@ -1,0 +1,112 @@
+# Farm API reference (for the front end)
+
+Base URL: `/api`. JSON in and out. Every route except `/api/health` and `/api/auth/login` needs `Authorization: Bearer <token>`.
+
+Errors come back as `{ "error": "Plain English message" }` with status 400 (bad input, plus `issues`), 401 (sign in), 403 (no access), 404 (not found or another business's record) or 409 (already exists, such as a duplicate tag).
+
+Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` are ISO 8601 in UTC.
+
+**Offline:** on create calls, send `clientId` (a UUID made on the phone). Retrying with the same `clientId` returns the saved record (status 200) and never makes a duplicate.
+
+**Scope pattern** (the "All Farms" vs "one farm" switch): list and stats routes take an optional `farmId`. Leave it out to get every farm the person can see combined.
+
+## Sign in
+| Method | Path | Body / query | Notes |
+|---|---|---|---|
+| POST | `/auth/login` | `{ username, password }` | Returns `{ token, user }`. The token lasts 30 days. |
+| GET | `/auth/me` | | Person, `permissions`, `organization`, `farmIds` |
+| POST | `/auth/change-password` | `{ currentPassword, newPassword }` | |
+
+`user.role` is one of `SYSTEM_ADMIN`, `OWNER`, `MANAGER` or `FARM_HAND`. Use it and `permissions` to decide what to show. The server enforces the same rules either way.
+
+## People (owner and managers)
+| Method | Path | Body | Who |
+|---|---|---|---|
+| GET | `/users` | `?includeArchived=1` | Owner sees everyone. A manager sees people on their farms. |
+| POST | `/users` | `{ name, username, password, role: MANAGER or FARM_HAND, farmIds, phone?, canRecordBirths?, canRecordDeaths?, canEditAnimals?, canManageTasks? }` | Owner. A manager can add farm hands to their own farms only. |
+| PATCH | `/users/:id` | any of the above, or `password` | Owner |
+| POST | `/users/:id/archive` | | Owner |
+
+## Farms
+| Method | Path | Body | Who |
+|---|---|---|---|
+| GET | `/farms` | `?includeArchived=1` | Each farm has `workerCount` and `animalCount` |
+| GET | `/farms/:id` | | |
+| POST | `/farms` | `{ name, location?, latitude?, longitude?, notes? }` | Owner |
+| PATCH | `/farms/:id` | same fields | Owner |
+| POST | `/farms/:id/archive`, `/farms/:id/restore` | | Owner |
+
+## Animal types
+| GET | `/species` | | `trackingMode` is `INDIVIDUAL` (tagged animals) or `BATCH` (counted groups, such as poultry) |
+|---|---|---|---|
+| POST | `/species` | `{ name, singularName, trackingMode?, youngName? }` | Owner |
+| PATCH | `/species/:id` | same | Owner |
+| POST | `/species/:id/archive`, `/restore` | | Owner |
+
+## Animals
+| Method | Path | Body / query |
+|---|---|---|
+| GET | `/animals` | `?farmId&speciesId&status=ALIVE&sex&search&limit&offset` returns `{ items, total }` |
+| GET | `/animals/:id` | Animal with `mother` and `father` (each with their own parents), `offspring`, `littersAsMother`, `littersAsFather`, `deaths`, `offspringSummary { litters, bornAlive, died, deathRate }` |
+| POST | `/animals` | `{ farmId, speciesId, tag, name?, sex?, breed?, birthDate?, motherId?, fatherId?, notes?, clientId? }` |
+| PATCH | `/animals/:id` | same (no speciesId), plus `status: ALIVE, SOLD or TRANSFERRED`. Changing `farmId` moves the animal. |
+| POST | `/animals/:id/archive` | |
+
+The server checks that a mother isn't male, a father isn't female, both are the same animal type, and an animal isn't its own parent.
+
+## Births (litters)
+| Method | Path | Body / query |
+|---|---|---|
+| GET | `/litters` | `?farmId&speciesId&parentId&from&to` Each litter has `died`, `stillAlive` and `taggedOffspring`. |
+| GET | `/litters/:id` | With `offspring` and `deaths` |
+| POST | `/litters` | `{ farmId, speciesId, motherId?, fatherId?, bornOn, bornAlive, stillborn?, notes?, offspring?: [{ tag, sex?, name? }], clientId? }` Tagged newborns get their parents and birth date automatically. |
+
+## Deaths
+| Method | Path | Body / query |
+|---|---|---|
+| GET | `/deaths` | `?farmId&speciesId&litterId&from&to` |
+| POST | `/deaths` | One of: `{ animalId }` (a tagged animal, which is marked dead), `{ litterId, count }` (untagged young) or `{ batchId, count }` (poultry). Plus `diedOn`, `cause?`, `notes?` and `clientId?`. |
+
+## Batches (poultry)
+| GET | `/batches` | `?farmId&speciesId&includeClosed=1` Each batch has `died` and `current`. |
+|---|---|---|
+| POST | `/batches` | `{ farmId, speciesId, name, startCount, arrivedOn, notes?, clientId? }` |
+| POST | `/batches/:id/close` | |
+
+## Crops
+| Method | Path | Body / query |
+|---|---|---|
+| GET/POST | `/crops/types` | `{ name }` (owner) |
+| PATCH | `/crops/types/:id` | `{ name }`. Also `POST /crops/types/:id/archive` and `/restore`. |
+| GET | `/crops/fields` | `?farmId` Each field has its current (unharvested) `plantings`. |
+| POST | `/crops/fields` | `{ farmId, name, sizeHectares?, soil? }` |
+| PATCH | `/crops/fields/:id` | same, plus `archived: true/false` |
+| GET | `/crops/plantings` | `?farmId&fieldId&cropTypeId&active=1` |
+| POST | `/crops/plantings` | `{ fieldId, cropTypeId, plantedOn, expectedHarvest?, notes?, clientId? }` |
+| PATCH | `/crops/plantings/:id` | `{ harvestedOn, harvestQuantity, harvestUnit }` to record a harvest |
+
+## Jobs (tasks)
+| Method | Path | Body / query |
+|---|---|---|
+| GET | `/tasks` | `?farmId&date=YYYY-MM-DD&assigneeId&status&topLevel=1&templates=1` A farm hand only gets their own jobs. Parent jobs have `progress { total, done }`. |
+| GET | `/tasks/:id` | With `subtasks` and `events` (the full history: who, what and when) |
+| POST | `/tasks` | `{ farmId, title, description?, location?, priority?, needsApproval?, assigneeId?, dueAt?, repeat?, parentId?, clientId? }` |
+| PATCH | `/tasks/:id` | same, plus `reason` when reassigning |
+| POST | `/tasks/:id/status` | `{ status, note?, happenedAt?, clientId? }` |
+| POST | `/tasks/generate` | `{ date }` makes that day's copies of repeating jobs. It's safe to call more than once. |
+
+- **Repeating jobs:** `repeat` is `DAILY` or `WEEKLY:MON,WED,FRI`. The repeating job is a template (list templates with `templates=1`). Call `/tasks/generate` each morning, or when the app opens.
+- **Statuses:** `ASSIGNED`, `STARTED`, `PAUSED`, `COMPLETED`, `SUBMITTED_FOR_APPROVAL`, `APPROVED`, `REJECTED` and `CANCELLED`.
+- **Farm hands** can go ASSIGNED → STARTED, STARTED → PAUSED or COMPLETED, PAUSED → STARTED or COMPLETED, and REJECTED → STARTED.
+- **Approval:** `COMPLETED` turns into `SUBMITTED_FOR_APPROVAL` when `needsApproval` is set. Managers then set `APPROVED` or `REJECTED`.
+- **Sub-jobs:** a delegated sub-job is a task with `parentId`.
+
+## Dashboard numbers
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/stats/overview` | `?farmId` returns `{ farms, workers, tasksToday { total, done, inProgress, completionRate, byStatus }, overdueTasks, livestock: [{ name, total, tagged, untaggedYoung, inBatches }] }` |
+| GET | `/stats/species/:speciesId` | `?farmId&from&to` (default: this month) returns `{ total, births, deaths, litters, openBatches, ... }` for "Pigs at Ashanti Farm" or "All Pigs" |
+| GET | `/stats/deaths-by-parent` | `?speciesId&farmId&months=12` returns `{ averageDeathRate, parents: [{ parent, role, litters, bornAlive, died, deathRate, aboveAverage }] }`, worst first |
+
+## Platform admin (system administrator only)
+`GET /admin/organizations`, `POST /admin/organizations { name, owner: { name, username, password } }`, `POST /admin/organizations/:id/enter`

@@ -1,0 +1,387 @@
+// Farm management platform: data model.
+// MySQL is the default because Hostinger's web/cloud hosting offers MySQL.
+// Every farm-owned record carries organizationId so one owner's data can never leak to another.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SYSTEM_ADMIN
+  OWNER
+  MANAGER
+  FARM_HAND
+}
+
+enum Sex {
+  FEMALE
+  MALE
+  UNKNOWN
+}
+
+enum AnimalStatus {
+  ALIVE
+  DEAD
+  SOLD
+  TRANSFERRED
+}
+
+enum TrackingMode {
+  INDIVIDUAL // each animal has its own record (pigs, goats, cattle)
+  BATCH // animals are counted in groups (poultry)
+}
+
+enum TaskStatus {
+  ASSIGNED
+  STARTED
+  PAUSED
+  COMPLETED
+  SUBMITTED_FOR_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  currency  String   @default("GHS")
+  createdAt DateTime @default(now())
+
+  users      User[]
+  farms      Farm[]
+  species    Species[]
+  cropTypes  CropType[]
+  animals    Animal[]
+  litters    Litter[]
+  deaths     DeathRecord[]
+  batches    Batch[]
+  fields     Field[]
+  plantings  Planting[]
+  tasks      Task[]
+  auditLogs  AuditLog[]
+}
+
+model User {
+  id             String        @id @default(cuid())
+  organizationId String? // null only for SYSTEM_ADMIN
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  name           String
+  phone          String?
+  email          String?       @unique
+  username       String        @unique
+  passwordHash   String
+  role           Role
+  // Fine-grained switches the owner can turn on per person.
+  canRecordBirths Boolean      @default(true)
+  canRecordDeaths Boolean      @default(true)
+  canEditAnimals  Boolean      @default(false)
+  canManageTasks  Boolean      @default(false)
+  archivedAt     DateTime?
+  createdAt      DateTime      @default(now())
+
+  farmAccess    FarmAccess[]
+  assignedTasks Task[]        @relation("TaskAssignee")
+  createdTasks  Task[]        @relation("TaskCreator")
+  taskEvents    TaskEvent[]
+  auditLogs     AuditLog[]
+
+  @@index([organizationId])
+}
+
+// Which farms a manager or farm hand may see. Owners see every farm in their organisation.
+model FarmAccess {
+  userId String
+  farmId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  farm   Farm   @relation(fields: [farmId], references: [id], onDelete: Cascade)
+
+  @@id([userId, farmId])
+}
+
+model Farm {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  location       String?
+  latitude       Decimal?     @db.Decimal(9, 6)
+  longitude      Decimal?     @db.Decimal(9, 6)
+  notes          String?      @db.Text
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  access    FarmAccess[]
+  animals   Animal[]
+  litters   Litter[]
+  deaths    DeathRecord[]
+  batches   Batch[]
+  fields    Field[]
+  tasks     Task[]
+
+  @@index([organizationId])
+}
+
+// Animal types are data, not code: the owner can add "Rabbits" without a release.
+model Species {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String // "Pigs"
+  singularName   String // "Pig"
+  trackingMode   TrackingMode @default(INDIVIDUAL)
+  youngName      String? // "Piglet", "Kid", "Calf", "Chick"
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  animals Animal[]
+  litters Litter[]
+  deaths  DeathRecord[]
+  batches Batch[]
+
+  @@unique([organizationId, name])
+}
+
+model Animal {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  speciesId      String
+  species        Species      @relation(fields: [speciesId], references: [id])
+  tag            String // ear tag / ID painted on the animal
+  name           String?
+  sex            Sex          @default(UNKNOWN)
+  breed          String?
+  birthDate      DateTime?    @db.Date
+  status         AnimalStatus @default(ALIVE)
+  motherId       String?
+  mother         Animal?      @relation("Mother", fields: [motherId], references: [id])
+  fatherId       String?
+  father         Animal?      @relation("Father", fields: [fatherId], references: [id])
+  litterId       String?
+  litter         Litter?      @relation("LitterOffspring", fields: [litterId], references: [id])
+  notes          String?      @db.Text
+  clientId       String?      @unique // set by an offline phone so a retried upload is not saved twice
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  childrenAsMother Animal[]      @relation("Mother")
+  childrenAsFather Animal[]      @relation("Father")
+  littersAsMother  Litter[]      @relation("LitterMother")
+  littersAsFather  Litter[]      @relation("LitterFather")
+  deaths           DeathRecord[]
+
+  @@unique([organizationId, speciesId, tag])
+  @@index([farmId, speciesId])
+  @@index([motherId])
+  @@index([fatherId])
+}
+
+// One birth event: who the parents were, how many were born, how many survived birth.
+model Litter {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  speciesId      String
+  species        Species      @relation(fields: [speciesId], references: [id])
+  motherId       String?
+  mother         Animal?      @relation("LitterMother", fields: [motherId], references: [id])
+  fatherId       String?
+  father         Animal?      @relation("LitterFather", fields: [fatherId], references: [id])
+  bornOn         DateTime     @db.Date
+  bornAlive      Int
+  stillborn      Int          @default(0)
+  notes          String?      @db.Text
+  clientId       String?      @unique
+  recordedById   String?
+  createdAt      DateTime     @default(now())
+
+  offspring Animal[]      @relation("LitterOffspring")
+  deaths    DeathRecord[]
+
+  @@index([farmId, speciesId, bornOn])
+  @@index([motherId])
+  @@index([fatherId])
+}
+
+// A death: either one tagged animal, or a count from a litter or batch (e.g. 3 piglets, 12 broilers).
+model DeathRecord {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  speciesId      String
+  species        Species      @relation(fields: [speciesId], references: [id])
+  animalId       String?
+  animal         Animal?      @relation(fields: [animalId], references: [id])
+  litterId       String?
+  litter         Litter?      @relation(fields: [litterId], references: [id])
+  batchId        String?
+  batch          Batch?       @relation(fields: [batchId], references: [id])
+  count          Int          @default(1)
+  diedOn         DateTime     @db.Date
+  cause          String?
+  notes          String?      @db.Text
+  clientId       String?      @unique
+  recordedById   String?
+  createdAt      DateTime     @default(now())
+
+  @@index([farmId, speciesId, diedOn])
+  @@index([litterId])
+}
+
+// A group of animals counted together (mainly poultry).
+model Batch {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  speciesId      String
+  species        Species      @relation(fields: [speciesId], references: [id])
+  name           String // "Broilers Dec 2026"
+  startCount     Int
+  arrivedOn      DateTime     @db.Date
+  closedAt       DateTime?
+  notes          String?      @db.Text
+  clientId       String?      @unique
+  createdAt      DateTime     @default(now())
+
+  deaths DeathRecord[]
+
+  @@index([farmId, speciesId])
+}
+
+model CropType {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  plantings Planting[]
+
+  @@unique([organizationId, name])
+}
+
+model Field {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  name           String
+  sizeHectares   Decimal?     @db.Decimal(10, 2)
+  soil           String?
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  plantings Planting[]
+
+  @@index([farmId])
+}
+
+model Planting {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  fieldId         String
+  field           Field        @relation(fields: [fieldId], references: [id])
+  cropTypeId      String
+  cropType        CropType     @relation(fields: [cropTypeId], references: [id])
+  plantedOn       DateTime     @db.Date
+  expectedHarvest DateTime?    @db.Date
+  harvestedOn     DateTime?    @db.Date
+  harvestQuantity Decimal?     @db.Decimal(12, 2)
+  harvestUnit     String?
+  notes           String?      @db.Text
+  clientId        String?      @unique
+  createdAt       DateTime     @default(now())
+
+  @@index([fieldId])
+}
+
+model Task {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  farmId         String
+  farm           Farm         @relation(fields: [farmId], references: [id])
+  parentId       String? // delegated subtasks point at their parent
+  parent         Task?        @relation("Subtasks", fields: [parentId], references: [id])
+  subtasks       Task[]       @relation("Subtasks")
+  title          String
+  description    String?      @db.Text
+  location       String?
+  priority       TaskPriority @default(NORMAL)
+  status         TaskStatus   @default(ASSIGNED)
+  needsApproval  Boolean      @default(false)
+  assigneeId     String?
+  assignee       User?        @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  createdById    String
+  createdBy      User         @relation("TaskCreator", fields: [createdById], references: [id])
+  dueAt          DateTime?
+  // Simple repeat rule: "DAILY", or "WEEKLY:MON,WED,FRI". The template task repeats; each day gets its own copy.
+  repeat         String?
+  templateId     String?
+  clientId       String?      @unique
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  events TaskEvent[]
+
+  @@index([farmId, dueAt])
+  @@index([assigneeId, dueAt])
+  @@index([parentId])
+}
+
+// Every status change, with who did it and when (including when the phone was offline).
+model TaskEvent {
+  id         String     @id @default(cuid())
+  taskId     String
+  task       Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User       @relation(fields: [userId], references: [id])
+  fromStatus TaskStatus?
+  toStatus   TaskStatus
+  note       String?    @db.Text
+  happenedAt DateTime // time on the device when it happened
+  syncedAt   DateTime   @default(now()) // time the server received it
+  clientId   String?    @unique
+
+  @@index([taskId])
+}
+
+model AuditLog {
+  id             String        @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id])
+  action         String // "farm.archive", "animal.update", "user.permissions"
+  entity         String
+  entityId       String
+  details        Json?
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+}

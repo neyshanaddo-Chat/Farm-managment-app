@@ -147,7 +147,7 @@ for (const [name, page, add, values, then] of [
   ['poultry batch', 'Livestock', 'Add animal', [{ farmId: 'Eastern Farm', speciesId: 'Chickens' }, { batchName: `Batch ${stamp}`, startCount: '50', arrivedOn: '2026-12-10' }], `Batch ${stamp}`],
   ['death of a tagged animal', 'Deaths', 'Add death record', [{ animalId: 'G-008', cause: `Cause ${stamp}` }], `Cause ${stamp}`],
   ['field', 'Crops', 'Add field', [{ farmId: 'Volta Farm', name: `Field ${stamp}`, sizeHectares: '1.5' }], `Field ${stamp}`],
-  ['job', 'Jobs', 'Add job', [{ farmId: 'Ashanti Farm', title: `Job ${stamp}`, assigneeId: 'John' }], `Job ${stamp}`],
+  ['job', 'Jobs', 'Add job', [{ farmId: 'Ashanti Farm', title: `Job ${stamp}`, assigneeId: 'John', needsApproval: true }], `Job ${stamp}`],
   ['team member', 'People', 'Add team member', [{ name: `Worker ${stamp}`, username: `worker-${stamp}`, password: 'test-worker-1', farmIds: 'Ashanti Farm', canRecordBirths: true }], `worker-${stamp}`],
 ]) await step(`desktop: add a ${name}`, async () => { await side(page); await tap(add); for (const v of values) { await fill(v); await b.sleep(200); } await submit(); await sees(then); });
 await step('desktop: add a planting', async () => {
@@ -155,14 +155,27 @@ await step('desktop: add a planting', async () => {
 });
 
 await b.size(390, 844, true);
-await step('phone: farm hand sees only their farm and can finish a job', async () => {
+// Presses a big button on one job's card.
+const press = async (label) => {
+  await b.until(`"${label}" on the job`, (t, l) => { const x = [...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t)); const k = [...(x?.querySelectorAll('.job-big') ?? [])].find((y) => y.offsetParent && !y.disabled && y.innerText.includes(l)); if (k) k.click(); return !!k; }, `Job ${stamp}`, label);
+};
+const jobIs = (words) => b.until(`job to say "${words}"`, (t, w) => [...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t))?.querySelector('.job-now')?.innerText === w, `Job ${stamp}`, words);
+await step('phone: farm hand sees only their farm and works a job with big buttons', async () => {
   await signIn('demo-hand'); is(!(await text()).includes('Volta Farm'), 'Farm hand can see another farm');
-  await bottom('Tasks'); await sees(`Job ${stamp}`); await shot('phone-hand-tasks');
-  for (const s of ['STARTED', 'COMPLETED']) {
-    await b.run((t, v) => { const c = [...document.querySelectorAll('.job-card')].find((x) => x.innerText.includes(t)).querySelector('select'); c.value = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, `Job ${stamp}`, s);
-    await b.until(`job to be ${s}`, (t, v) => [...document.querySelectorAll('.job-card')].find((x) => x.innerText.includes(t))?.querySelector('select').value === v, `Job ${stamp}`, s);
-    await b.sleep(400);
-  }
+  await bottom('Tasks'); await sees(`Job ${stamp}`); await jobIs('Not started'); await noSideScroll('Tasks'); await shot('phone-hand-tasks');
+  is(await b.run(() => [...document.querySelectorAll('.job-big')].filter((x) => x.offsetParent).every((x) => x.offsetHeight >= 48)), 'Job buttons are too small to tap easily');
+  await press('Start'); await jobIs('Working on it'); await shot('phone-hand-started'); await press('Pause'); await jobIs('Paused');
+});
+await step('phone: a job finished without signal is sent later, in order', async () => {
+  await b.sleep(800); await b.offline(true); await b.sleep(300);
+  await press('Carry on'); await jobIs('Working on it'); await press('Complete'); await jobIs('Waiting for approval');
+  is(await b.run(() => JSON.parse(localStorage.getItem('farm_offline_queue')).length) === 2, 'Both steps should wait on the phone');
+  await b.offline(false); await b.until('both steps to send', () => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]').length === 0);
+  await b.go(BASE); await b.until('records', () => !document.querySelector('.preview')); await b.sleep(600); await bottom('Tasks'); await jobIs('Waiting for approval');
+  is(await b.run((t) => ![...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t)).querySelector('.job-big'), `Job ${stamp}`), 'A farm hand must not be offered Approve');
+});
+await step('phone: owner approves the job', async () => {
+  await signIn('demo-owner'); await bottom('Tasks'); await jobIs('Waiting for approval'); await shot('phone-owner-approve'); await press('Approve'); await jobIs('Approved');
 });
 await step('signing out clears the farm records', async () => {
   await b.run(() => document.querySelector('.user-chip button').click()); await b.sleep(1200); await sees('Sign in');

@@ -31,9 +31,9 @@ Production build: `npm run build`.
 - Existing crop types are selected for planting. Create/manage crop types in the backend until a dedicated crop-type management screen is added.
 - Role and permission enforcement remains on the backend. The People screen is read-only in this pass.
 
-## Build status
+## Build status and tests
 
-The production build has not been verified in this environment because dependency installation did not complete. Run `npm install` followed by `npm run build` before merging.
+`npm run build` passes. `node e2e/smoke.mjs` clicks through the built app as an owner and a farm hand, on phone and desktop sizes. GitHub runs it on every pull request against the real backend and a MySQL database with the demo data.
 
 
 ## Experience design

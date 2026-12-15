@@ -27,6 +27,9 @@ const step = async (name, fn) => {
 const is = (ok, why) => { if (!ok) throw new Error(why); };
 const shot = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await b.run(() => document.querySelector('.page > .notice:not(.bad) > button:only-of-type')?.click()); await b.sleep(250); writeFileSync(`${SHOTS}/${name}.png`, await b.shot()); } };
 const text = () => b.run(() => document.body.innerText);
+// The same, without the labelled examples.
+const realText = () => b.run(() => { const x = [...document.querySelectorAll('.example')]; x.forEach((e) => { e.hidden = true; e.style.display = 'none'; }); const t = document.body.innerText; x.forEach((e) => { e.hidden = false; e.style.display = ''; }); return t; });
+const examples = () => b.run(() => [...document.querySelectorAll('.example')].filter((x) => x.offsetParent).length);
 const sees = (t) => b.until(`"${t}" on screen`, (x) => document.body.innerText.toLowerCase().includes(x.toLowerCase()), t);
 // Taps the visible button or row whose text (or label for icon buttons) starts with the words given.
 const tap = async (label, inside = 'body') => {
@@ -97,14 +100,14 @@ await step('administrator starts an empty farm business', async () => {
 await step('phone: the new owner sees honest empty pages and nothing invented', async () => {
   await signIn(OWNER); await sees('set up your farm');
   is(await b.run(() => [...document.querySelectorAll('.tiles .tile')].filter((x) => x.offsetParent).length) === 6, 'Expected six tiles');
-  await fits('Home'); await shot('phone-empty-home'); let seen = await text();
-  for (const [label, want] of [['Farms', 'No farms yet'], ['Animals', 'No animals set up yet'], ['Crops', 'No crops set up yet'], ['Tasks', 'No farms yet']]) { await bottom(label); await sees(want); seen += await text(); await fits(label); await shot(`phone-empty-${label.toLowerCase()}`); }
+  await fits('Home'); await shot('phone-empty-home'); let seen = await realText(); is(await examples() === 0, 'No example belongs on Home');
+  for (const [label, want] of [['Farms', 'No farms yet'], ['Animals', 'No animals set up yet'], ['Crops', 'No crops set up yet'], ['Tasks', 'No farms yet']]) { await bottom(label); await sees(want); is(await examples() === (label === 'Tasks' ? 0 : 1), `Expected one example on ${label}`); seen += await realText(); await fits(label); await shot(`phone-empty-${label.toLowerCase()}`); }
   await bottom('Home'); await tap('Alerts', '.tiles'); await sees('All clear'); await bottom('Home'); await tap('More', '.tiles'); await sees('Not available yet'); await shot('phone-more'); await tap('Inventory'); await sees('available yet'); seen += await text();
   is(!INVENTED.test(seen), `Invented details: ${seen.match(INVENTED)}`);
 });
 await step('desktop: empty dashboard has no invented figures', async () => {
   await b.size(...DESK); await bottom('Home').catch(() => {}); await side('Dashboard'); await sees('No jobs due today'); await sees('Nothing to chart yet'); await sees('Nothing recorded yet'); await fits('Dashboard'); await shot('desktop-empty-dashboard');
-  for (const label of ['Farms', 'Livestock', 'Crops', 'Tasks & Jobs', 'People', 'Reports', 'Settings', 'Inventory', 'Equipment', 'Finances']) { await side(label); is(!INVENTED.test(await text()), `Invented details on ${label}: ${(await text()).match(INVENTED)}`); }
+  for (const label of ['Farms', 'Livestock', 'Crops', 'Tasks & Jobs', 'People', 'Reports', 'Settings', 'Inventory', 'Equipment', 'Finances']) { await side(label); is(!INVENTED.test(await realText()), `Invented details on ${label}: ${(await realText()).match(INVENTED)}`); }
   await b.size(...PHONE);
 });
 await step('phone: guided setup adds a farm, animals, crops and a person', async () => {
@@ -118,6 +121,16 @@ await step('phone: guided setup adds a farm, animals, crops and a person', async
   await bottom('Home'); for (const c of ['Maize', 'Soybeans', 'Cassava']) { if (c === 'Maize') await tap('Add', '.setup li.next'); else { await bottom('Crops'); await tap('More Crops'); } await tap(c, '.picks'); await submit(); }
   await bottom('Home'); await tap('Add', '.setup li.next'); await fill({ name: 'Test Hand', username: HAND[0], password: HAND[1], canRecordBirths: true }); await submit();
   is(!(await text()).includes('Finish setting up'), 'Setup should be finished'); await shot('phone-home');
+});
+await step('phone: each empty section shows one example, which is never saved or counted', async () => {
+  const one = async (where, name) => { is(await examples() === 1, `${where}: expected one example, saw ${await examples()}`); await sees('It isn’t saved or counted'); await fits(where); if (name) await shot(name); };
+  const none = async (where) => is(await examples() === 0, `${where}: the example should go once there is a real record`);
+  await bottom('Farms'); await none('Farms'); await bottom('Crops'); await none('Crops'); await tap('Field Management'); await one('Fields'); await back(); await tap('Planting Records'); await one('Plantings', 'phone-example-planting'); await back(); await tap('Harvests'); await none('Harvests with nothing planted');
+  await bottom('Tasks'); await one('Tasks', 'phone-example-job'); await bottom('Animals'); await none('Animals'); await tap('Pigs', '.tiles'); await tap('Herd'); await one('Herd', 'phone-example-animal'); await back(); await tap('Births', '.page'); await one('Births'); await back(); await tap('Deaths', '.page'); await one('Deaths');
+  await bottom('Animals'); await tap('Chickens', '.tiles'); await tap('Groups', '.page'); await one('Groups'); await bottom('Home'); await tap('More', '.tiles'); await tap('People', '.page'); await none('People');
+  for (const p of ['/litters', '/deaths', '/tasks', '/batches', '/crops/fields', '/crops/plantings']) is((await get(p)).length === 0, `An example was saved to ${p}`);
+  is((await get('/animals')).total === 0, 'An example animal was saved'); is((await get('/stats/overview')).livestock.every((x) => x.total === 0), 'An example was counted');
+  await bottom('Tasks'); await tap('Hide examples'); await none('Tasks after hiding'); await bottom('Home'); await tap('More', '.tiles'); await tap('Settings', '.page'); await tap('Show examples'); await bottom('Tasks'); await one('Tasks after showing again');
 });
 await step('phone: My Farms shows the farm, and unknown details say so', async () => {
   await bottom('Farms'); await tap('Add a farm', '.phone-head'); await fill({ name: `South ${stamp}` }); await submit(); await sees('Location not set'); await fits('Farms'); await shot('phone-farms');
@@ -219,6 +232,7 @@ await step('remove: fields, crops, animal types, groups and people', async () =>
   await bottom('Crops'); await tap('Field Management'); await tap('Remove Top field'); await removeIt(); await sees('No fields yet'); await tap('Undo', '.notice'); await sees('Nothing planted'); await fits('Fields');
   await bottom('Crops'); await tap('Maize', '.tiles'); await tap('Remove Maize'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Maize'))), 'Maize is still listed'); await tap('Undo', '.notice'); await b.until('Maize back', () => [...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Maize'));
   await species('Rabbits'); await tap('Remove Rabbits'); await removeIt(); await b.until('Rabbits gone', () => ![...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Rabbits'));
+  await tap('Add type'); await fill({ name: 'rabbits', singularName: 'Rabbit' }); await submit('Rabbits brought back'); await b.until('Rabbits back', () => [...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Rabbits')); await species('Rabbits'); await tap('Remove Rabbits'); await removeIt();
   await species('Chickens'); await tap('Groups', '.page'); await tap('Remove Group one'); await removeIt(); await species('Chickens'); await total(0);
 });
 await step('remove: one job, or a repeating job for good', async () => {

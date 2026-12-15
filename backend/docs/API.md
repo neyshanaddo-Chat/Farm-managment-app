@@ -32,7 +32,7 @@ Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` 
 |---|---|---|---|
 | GET | `/farms` | `?includeArchived=1` | Each farm has `workerCount` and `animalCount` |
 | GET | `/farms/:id` | | |
-| POST | `/farms` | `{ name, location?, latitude?, longitude?, notes? }` | Owner |
+| POST | `/farms` | `{ name, location?, latitude?, longitude?, notes?, clientId? }` | Owner |
 | PATCH | `/farms/:id` | same fields | Owner |
 | POST | `/farms/:id/archive`, `/farms/:id/restore` | | Owner |
 
@@ -46,7 +46,7 @@ Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` 
 ## Animals
 | Method | Path | Body / query |
 |---|---|---|
-| GET | `/animals` | `?farmId&speciesId&status=ALIVE&sex&search&limit&offset` returns `{ items, total }` |
+| GET | `/animals` | `?farmId&speciesId&status=ALIVE&sex&search&limit&offset` returns `{ items, total }`. Each item includes `mother`, `father`, `species { id, name }` and `farm { id, name }` |
 | GET | `/animals/:id` | Animal with `mother` and `father` (each with their own parents), `offspring`, `littersAsMother`, `littersAsFather`, `deaths`, `offspringSummary { litters, bornAlive, died, deathRate }` |
 | POST | `/animals` | `{ farmId, speciesId, tag, name?, sex?, breed?, birthDate?, motherId?, fatherId?, notes?, clientId? }` |
 | PATCH | `/animals/:id` | same (no speciesId), plus `status: ALIVE, SOLD or TRANSFERRED`. Changing `farmId` moves the animal. |
@@ -57,7 +57,7 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 ## Births (litters)
 | Method | Path | Body / query |
 |---|---|---|
-| GET | `/litters` | `?farmId&speciesId&parentId&from&to` Each litter has `died`, `stillAlive` and `taggedOffspring`. |
+| GET | `/litters` | `?farmId&speciesId&parentId&from&to` Each litter has `species`, `farm`, `mother`, `father`, `died`, `stillAlive` and `taggedOffspring`. |
 | GET | `/litters/:id` | With `offspring` and `deaths` |
 | POST | `/litters` | `{ farmId, speciesId, motherId?, fatherId?, bornOn, bornAlive, stillborn?, notes?, offspring?: [{ tag, sex?, name? }], clientId? }` Tagged newborns get their parents and birth date automatically. |
 
@@ -79,7 +79,7 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 | GET/POST | `/crops/types` | `{ name }` (owner) |
 | PATCH | `/crops/types/:id` | `{ name }`. Also `POST /crops/types/:id/archive` and `/restore`. |
 | GET | `/crops/fields` | `?farmId` Each field has its current (unharvested) `plantings`. |
-| POST | `/crops/fields` | `{ farmId, name, sizeHectares?, soil? }` |
+| POST | `/crops/fields` | `{ farmId, name, sizeHectares?, soil?, clientId? }` Note: `sizeHectares` comes back as a string (for example `"2.5"`), because it is stored as an exact decimal. |
 | PATCH | `/crops/fields/:id` | same, plus `archived: true/false` |
 | GET | `/crops/plantings` | `?farmId&fieldId&cropTypeId&active=1` |
 | POST | `/crops/plantings` | `{ fieldId, cropTypeId, plantedOn, expectedHarvest?, notes?, clientId? }` |
@@ -106,7 +106,7 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 |---|---|---|
 | GET | `/stats/overview` | `?farmId` returns `{ farms, workers, tasksToday { total, done, inProgress, completionRate, byStatus }, overdueTasks, livestock: [{ name, total, tagged, untaggedYoung, inBatches }] }` |
 | GET | `/stats/species/:speciesId` | `?farmId&from&to` (default: this month) returns `{ total, births, deaths, litters, openBatches, ... }` for "Pigs at Ashanti Farm" or "All Pigs" |
-| GET | `/stats/deaths-by-parent` | `?speciesId&farmId&months=12` returns `{ averageDeathRate, parents: [{ parent, role, litters, bornAlive, died, deathRate, aboveAverage }] }`, worst first |
+| GET | `/stats/deaths-by-parent` | `?speciesId&farmId&months=12` (speciesId optional; leave it out for all species) returns `{ averageDeathRate, parents: [{ species, parent, role, litters, bornAlive, died, deathRate, aboveAverage }] }`, worst first |
 
 ## Platform admin (system administrator only)
 `GET /admin/organizations`, `POST /admin/organizations { name, owner: { name, username, password } }`, `POST /admin/organizations/:id/enter`

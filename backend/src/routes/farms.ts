@@ -23,7 +23,9 @@ farmsRouter.get('/:id', h(async (req, res) => { res.json(await assertFarm(req.us
 
 farmsRouter.post('/', h(async (req, res) => {
   ownerOnly(req.user);
-  const farm = await prisma.farm.create({ data: { ...farmBody.parse(req.body), organizationId: orgId(req.user) } });
+  const b = farmBody.extend({ clientId: z.string().optional() }).parse(req.body);
+  if (b.clientId) { const dup = await prisma.farm.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
+  const farm = await prisma.farm.create({ data: { ...b, organizationId: orgId(req.user) } });
   await audit(req.user, 'farm.create', 'Farm', farm.id);
   res.status(201).json(farm);
 }));

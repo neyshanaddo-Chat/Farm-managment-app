@@ -116,6 +116,7 @@ model Farm {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
   name           String
+  clientId       String?      @unique // set by an offline phone so a retried upload is not saved twice
   location       String?
   latitude       Decimal?     @db.Decimal(9, 6)
   longitude      Decimal?     @db.Decimal(9, 6)
@@ -290,6 +291,7 @@ model Field {
   farmId         String
   farm           Farm         @relation(fields: [farmId], references: [id])
   name           String
+  clientId       String?      @unique // set by an offline phone so a retried upload is not saved twice
   sizeHectares   Decimal?     @db.Decimal(10, 2)
   soil           String?
   archivedAt     DateTime?

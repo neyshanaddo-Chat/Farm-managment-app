@@ -25,7 +25,7 @@ const step = async (name, fn) => {
   }
 };
 const is = (ok, why) => { if (!ok) throw new Error(why); };
-const shot = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await b.run(() => document.querySelector('.page > .notice:not(.bad) button')?.click()); await b.sleep(250); writeFileSync(`${SHOTS}/${name}.png`, await b.shot()); } };
+const shot = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await b.run(() => document.querySelector('.page > .notice:not(.bad) > button:only-of-type')?.click()); await b.sleep(250); writeFileSync(`${SHOTS}/${name}.png`, await b.shot()); } };
 const text = () => b.run(() => document.body.innerText);
 const sees = (t) => b.until(`"${t}" on screen`, (x) => document.body.innerText.toLowerCase().includes(x.toLowerCase()), t);
 // Taps the visible button or row whose text (or label for icon buttons) starts with the words given.
@@ -197,6 +197,39 @@ await step('sizes match the design table on phone and laptop', async () => {
   const want = (got, w) => is(Object.entries(w).every(([k, v]) => JSON.stringify(got[k]) === JSON.stringify(v)), `wanted ${JSON.stringify(w)}, got ${JSON.stringify(got)}`);
   await b.size(...PHONE); await b.go(BASE); await ready(); await bottom('Crops'); await b.sleep(300); want(await read(), { pad: '16px', gap: '12px', radius: '18px', button: '52px', tabs: 5, small: [] });
   await b.size(...DESK); await b.go(BASE); await ready(); await side('Crops'); await b.sleep(300); want(await read(), { pad: '24px', gap: '16px', radius: '16px', button: '44px', sidebar: 248, small: [] });
+});
+
+// ---- removing: things are put away, totals follow, and what can come back does ----
+const removeIt = async (label = 'Remove') => { await tap(label, '.confirm'); await b.until('the question to close', () => !document.querySelector('.modal')); await b.sleep(700); };
+const total = (n) => b.until(`a total of ${n}`, (x) => document.querySelector('.facts-4 strong')?.innerText === x, String(n));
+const species = async (name) => { await bottom('Home'); await tap('All Animals'); await tap(name, '.tiles'); };
+await step('remove: an animal can be sold, undone, or removed', async () => {
+  await b.size(...PHONE); await b.go(BASE); await ready(); await species('Pigs'); await total(7); await tap('Herd'); await tap('A2', '.cards'); await shot('phone-animal-remove'); await tap('Sold', '.leave'); await sees('no longer counted'); await shot('phone-confirm-sold'); await removeIt('Yes, sold');
+  await sees('marked as sold'); await back(); await total(6); await species('Pigs'); await tap('Herd'); await tap('A2', '.cards'); is(!(await b.run(() => [...document.querySelectorAll('.leave button')].some((x) => x.innerText === 'Sold'))), 'A sold animal must not be offered Sold again'); await tap('Close', '.modal');
+  const a2 = (await get('/animals')).items.find((a) => a.tag === 'A2'); await b.run((id) => fetch(`/api/animals/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('farm_token')}` }, body: '{"status":"ALIVE"}' }).then((r) => r.status), a2.id);
+  await tap('Refresh'); await tap('A2', '.cards'); await tap('Remove this record', '.leave'); await sees('can’t be used again'); await tap('Keep it', '.confirm'); await sees('A2'); await tap('A2', '.cards'); await tap('Remove this record', '.leave'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.cards b')].some((x) => x.innerText === 'A2'))), 'A2 is still listed'); await species('Pigs'); await total(6);
+});
+await step('remove: a farm leaves every list and total, with Undo and Bring back', async () => {
+  await species('Chickens'); await total(50); await bottom('Farms'); await tap(`South ${stamp}`); await tap('Remove this farm'); await sees('Nothing is deleted'); await shot('phone-confirm-farm'); await removeIt(); await sees(`South ${stamp} removed`); await shot('phone-farm-removed');
+  is(!(await b.run((n) => [...document.querySelectorAll('.farm-card')].some((x) => x.innerText.includes(n)), `South ${stamp}`)), 'The farm is still listed'); await species('Chickens'); await total(0); await tap('Groups', '.page'); await sees('No groups yet');
+  await b.size(...DESK); await b.go(BASE); await ready(); await b.until('chickens at 0 on the dashboard', () => [...document.querySelectorAll('.row')].some((x) => /Chickens\s+0/.test(x.innerText))); await b.size(...PHONE); await b.go(BASE); await ready();
+  await tap('More', '.tiles'); await tap('Settings', '.page'); await sees('Put away, not deleted'); await shot('phone-removed-list'); await tap(`Bring back South ${stamp}`); await sees('Brought back'); await species('Chickens'); await total(50);
+});
+await step('remove: fields, crops, animal types, groups and people', async () => {
+  await bottom('Crops'); await tap('Field Management'); await tap('Remove Top field'); await removeIt(); await sees('No fields yet'); await tap('Undo', '.notice'); await sees('Nothing planted'); await fits('Fields');
+  await bottom('Crops'); await tap('Maize', '.tiles'); await tap('Remove Maize'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Maize'))), 'Maize is still listed'); await tap('Undo', '.notice'); await b.until('Maize back', () => [...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Maize'));
+  await species('Rabbits'); await tap('Remove Rabbits'); await removeIt(); await b.until('Rabbits gone', () => ![...document.querySelectorAll('.tile b')].some((x) => x.innerText === 'Rabbits'));
+  await species('Chickens'); await tap('Groups', '.page'); await tap('Remove Group one'); await removeIt(); await species('Chickens'); await total(0);
+});
+await step('remove: one job, or a repeating job for good', async () => {
+  await bottom('Tasks'); for (const t of ['Daily job', 'One job']) { await tap('Add Task'); await fill({ farmId: `North ${stamp}`, title: t, dueAt: `${new Date().toISOString().slice(0, 10)}T23:00`, ...(t === 'Daily job' ? { repeat: true } : {}) }); await submit(); await sees(t); }
+  const bin = (t) => b.run((x) => [...[...document.querySelectorAll('.job-card')].find((c) => c.offsetParent && c.innerText.includes(x)).querySelectorAll('button')].find((y) => y.innerText.includes('Remove')).click(), t);
+  await bin('One job'); await removeIt(); is(!(await text()).includes('One job'), 'The job is still listed'); await bin('Daily job'); await sees('This job repeats'); await shot('phone-confirm-job'); await removeIt('Stop it repeating'); is((await get('/tasks?templates=1')).length === 0, 'The job would come back tomorrow'); await b.go(BASE); await ready(); await bottom('Tasks'); await b.sleep(500); is(!(await text()).includes('Daily job'), 'The repeating job came back');
+});
+await step('remove: a person can no longer sign in, and farm hands see no remove buttons', async () => {
+  await signIn(HAND); for (const t of ['Farms', 'Animals', 'Crops', 'Tasks']) { await bottom(t); is(!/Remove/.test(await text()), `Farm hand sees Remove on ${t}`); } await bottom('Farms'); await tap(`North ${stamp}`); is(!/Remove/.test(await text()), 'Farm hand can remove a farm');
+  await signIn(OWNER); await tap('More', '.tiles'); await tap('People', '.page'); await tap('Remove Test Hand'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.card b')].some((x) => x.innerText === 'Test Hand'))), 'Still listed');
+  await b.run(() => localStorage.clear()); await b.go(BASE); await b.until('the sign-in form', () => !!document.querySelector('[name=password]')); await fill({ username: HAND[0], password: HAND[1] }); await b.run(() => document.querySelector('form').requestSubmit()); await sees('Wrong username or password');
 });
 
 // ---- practice data ----

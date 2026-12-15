@@ -34,6 +34,9 @@ jobs:
     env:
       DATABASE_URL: mysql://root:root@127.0.0.1:3306/farm
       JWT_SECRET: only-for-this-test
+      # A throwaway administrator in this job's own database, used to start an empty farm business.
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: demo-password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

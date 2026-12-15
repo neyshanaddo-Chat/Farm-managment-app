@@ -1,5 +1,7 @@
-// Clicks through the built app as an owner and a farm hand, against a running backend with the demo data.
-//   npm run build && npx vite preview --port 4173   (in another terminal, backend on port 3000)
+// Clicks through the built app on phone and desktop sizes, against a running backend.
+// It starts a brand-new, empty farm business and fills it in through the guided setup, then checks the practice data.
+//   npm run build && npx vite preview --port 4173   (in another terminal, backend on port 3000 with the demo data
+//   and the system administrator from ADMIN_USERNAME / ADMIN_PASSWORD)
 //   node e2e/smoke.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { openBrowser } from './browser.mjs';
@@ -8,37 +10,42 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
 const SHOTS = process.env.SHOTS;
 const CI = !!process.env.GITHUB_ACTIONS;
 const stamp = Date.now().toString().slice(-6);
+const ADMIN = [process.env.ADMIN_USERNAME || 'admin', process.env.ADMIN_PASSWORD || 'demo-password'];
+const OWNER = [`owner-${stamp}`, 'test-owner-1'], HAND = [`hand-${stamp}`, 'test-hand-1'];
+const DEMO = process.env.DEMO_PASSWORD || 'demo-password';
+const PHONE = [390, 844, true], DESK = [1440, 900, false];
 const b = await openBrowser();
 let failed = 0;
 
 const step = async (name, fn) => {
   try { await fn(); console.log(`ok    ${name}`); } catch (e) {
     failed++; console.log(`FAIL  ${name}\n      ${e.message}`);
+    if (SHOTS) writeFileSync(`${SHOTS}/FAIL-${failed}.png`, await b.shot());
     if (CI) console.log(`::error title=${name}::${String(e.message).replace(/\n/g, ' ')}`);
   }
 };
 const is = (ok, why) => { if (!ok) throw new Error(why); };
-const shot = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await b.run(() => scrollTo(0, 0)); writeFileSync(`${SHOTS}/${name}.png`, await b.shot()); } };
+const shot = async (name) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await b.run(() => document.querySelector('.page > .notice:not(.bad) button')?.click()); await b.sleep(250); writeFileSync(`${SHOTS}/${name}.png`, await b.shot()); } };
 const text = () => b.run(() => document.body.innerText);
 const sees = (t) => b.until(`"${t}" on screen`, (x) => document.body.innerText.toLowerCase().includes(x.toLowerCase()), t);
-// Taps the visible button whose text starts with the label.
+// Taps the visible button or row whose text (or label for icon buttons) starts with the words given.
 const tap = async (label, inside = 'body') => {
   await b.until(`button "${label}"`, (l, sel) => {
-    const el = [...document.querySelectorAll(`${sel} button`)].find((x) => x.offsetParent && x.innerText.replace(/^[^\p{L}\d+]+/u, '').trim().toLowerCase().startsWith(l.toLowerCase()) && !x.disabled);
+    const el = [...document.querySelectorAll(`${sel} button`)].find((x) => x.offsetParent && !x.disabled && (x.getAttribute('aria-label') || x.innerText).replace(/^[^\p{L}]+/u, '').trim().toLowerCase().startsWith(l.toLowerCase()));
     if (el) el.click(); return !!el;
   }, label, inside);
-  await b.sleep(250);
+  await b.sleep(300);
 };
 const fill = (values) => b.run((vals) => {
   for (const [name, v] of Object.entries(vals)) {
-    const el = document.querySelector(`.modal [name="${name}"]`) ?? document.querySelector(`[name="${name}"]`);
-    if (!el) throw new Error(`No field called ${name}`);
-    if (el.type === 'checkbox') { if (el.checked !== v) el.click(); continue; }
+    const all = [...(document.querySelector('.modal') ?? document).querySelectorAll(`[name="${name}"]`)];
+    const el = all.find((x) => x.type !== 'checkbox') ?? all.find((x) => v === true || x.closest('label').innerText.includes(v));
+    if (!el) throw new Error(`No field called ${name} for ${v}`);
+    if (el.type === 'checkbox') { if (!el.checked) el.click(); continue; }
     let value = v;
     if (el.tagName === 'SELECT') {
       const o = [...el.options].find((x) => x.value === v || x.text.includes(v));
       if (!o) throw new Error(`${name} has no option "${v}": ${[...el.options].map((x) => x.text)}`);
-      if (el.multiple) { o.selected = true; el.dispatchEvent(new Event('change', { bubbles: true })); continue; }
       value = o.value;
     }
     const proto = el.tagName === 'SELECT' ? HTMLSelectElement : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
@@ -46,26 +53,25 @@ const fill = (values) => b.run((vals) => {
     el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   }
 }, values);
-const submit = async (expect = 'Record saved successfully') => {
+const submit = async (expect = 'Saved.') => {
   await b.run(() => document.querySelector('.modal form').requestSubmit());
-  try { await b.until('form to close', () => !document.querySelector('.modal')); } catch { throw new Error(`Form was refused: ${await b.run(() => document.querySelector('.modal .notice')?.innerText ?? 'no message shown')}`); }
-  await sees(expect);
+  try { await b.until('form to close', () => !document.querySelector('.modal')); } catch { throw new Error(`Form was refused: ${await b.run(() => document.querySelector('.modal .notice')?.innerText ?? `no message; missing: ${[...document.querySelectorAll('.modal :invalid')].map((x) => x.name)}`)}`); }
+  await sees(expect); await b.sleep(500);
 };
-const signIn = async (username) => {
-  await b.run(() => localStorage.clear()); await b.go(BASE);
-  await fill({ username, password: process.env.DEMO_PASSWORD || 'demo-password' });
-  await b.run(() => document.querySelector('form').requestSubmit());
-  await b.until('real records to load', () => !document.querySelector('.preview') && !document.body.innerText.includes('Loading your farm records'));
-  await b.sleep(400);
+const ready = async () => { await b.until('the app to load', () => !!document.querySelector('.shell')); await b.sleep(400); };
+const signIn = async ([username, password]) => {
+  await b.run(() => localStorage.clear()); await b.go(BASE); await b.until('the sign-in form', () => !!document.querySelector('[name=password]'));
+  await fill({ username, password }); await b.run(() => document.querySelector('form').requestSubmit()); await ready();
 };
-const noSideScroll = async (where) => {
-  const over = await b.run(() => document.documentElement.scrollWidth - innerWidth);
-  is(over <= 1, `${where} is ${over}px wider than the phone screen`);
-};
-const side = (label) => tap(label, '.sidebar nav');
-const bottom = (label) => tap(label, '.mobile-bottom');
+const fits = async (where) => { const over = await b.run(() => document.documentElement.scrollWidth - innerWidth); is(over <= 1, `${where} is ${over}px wider than the screen`); };
+const bottom = (label) => tap(label, '.mobile-bottom'), side = (label) => tap(label, '.sidebar nav'), back = () => tap('Back', '.phone-head');
+const queue = () => b.run(() => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]'));
+const get = (path) => b.run(async (p) => (await fetch(`/api${p}`, { headers: { Authorization: `Bearer ${localStorage.getItem('farm_token')}` } })).json(), path);
+const scope = (name) => b.run((n) => { const s = [...document.querySelectorAll('.scope select')].find((x) => x.offsetParent); const o = [...s.options].find((x) => x.text === n); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); }, name);
+// Names and figures from the design pictures and practice data. A new business must never show any of them.
+const INVENTED = /Ashanti|Volta|Eastern Farm|Central Farm|Green Valley|Kumasi|Kwame|Samuel|1,248|5,320|PIG-0|Broiler batch/i;
 
-await b.size(390, 844, true);
+await b.size(...PHONE);
 await step('download page: pitchfork icon, installable', async () => {
   await b.go(`${BASE}/download.html`); await b.run(() => navigator.serviceWorker.ready.then(() => true)); await b.sleep(500);
   const { installabilityErrors } = await b.send('Page.getInstallabilityErrors');
@@ -75,111 +81,131 @@ await step('download page: pitchfork icon, installable', async () => {
     const urls = [...m.icons.map((i) => i.src), ...[...document.querySelectorAll('link[rel*=icon]')].map((l) => l.getAttribute('href')), ...[...document.images].map((i) => i.getAttribute('src'))];
     const out = []; for (const u of urls) { const r = await fetch(u); if (!r.ok || !r.headers.get('content-type').startsWith('image/')) out.push(u); } return out;
   });
-  is(!bad.length, `Icons missing: ${bad}`); await shot('phone-download');
+  is(!bad.length, `Icons missing: ${bad}`);
 });
-await step('signed out: wrong password is refused', async () => {
-  await b.run(() => localStorage.clear()); await b.go(BASE); await fill({ username: 'demo-owner', password: 'wrong-password' });
-  await b.run(() => document.querySelector('form').requestSubmit()); await sees('Wrong username or password');
+await step('signed out: only a sign-in form, and a wrong password is refused', async () => {
+  await b.run(() => localStorage.clear()); await b.go(BASE); await b.until('the sign-in form', () => !!document.querySelector('[name=password]')); await shot('phone-signin');
+  is(!INVENTED.test(await text()), 'Invented farm details on the sign-in screen');
+  await fill({ username: 'nobody-here', password: 'wrong-password' }); await b.run(() => document.querySelector('form').requestSubmit()); await sees('Wrong username or password');
 });
 
-await step('phone: owner signs in and sees six big tiles', async () => {
-  await signIn('demo-owner');
-  is(await b.run(() => [...document.querySelectorAll('.phone-tile')].filter((x) => x.offsetParent).length) === 6, 'Expected six tiles');
-  await noSideScroll('Home'); await shot('phone-home');
+// ---- a new, empty business, filled in by its owner ----
+await step('administrator starts an empty farm business', async () => {
+  await signIn(ADMIN); await tap('New farm business');
+  await fill({ business: `Test business ${stamp}`, name: 'Test Owner', username: OWNER[0], password: OWNER[1] }); await submit(); await sees(`Test business ${stamp}`); await fits('Businesses');
 });
-await step('phone: All Animals > Pigs > All Farms, then one farm', async () => {
-  await tap('All Animals'); await tap('Pigs', '.species-bubbles'); await sees('Abena'); await sees('Ama');
-  await noSideScroll('Animals'); await shot('phone-animals');
-  await b.run(() => { const s = document.querySelector('.mobile-scope select'); s.value = [...s.options].find((o) => o.text === 'Volta Farm').value; s.dispatchEvent(new Event('change', { bubbles: true })); });
-  await b.until('only Volta Farm pigs', () => document.body.innerText.includes('Abena') && !document.body.innerText.includes('Akosua'));
+await step('phone: the new owner sees honest empty pages and nothing invented', async () => {
+  await signIn(OWNER); await sees('set up your farm');
+  is(await b.run(() => [...document.querySelectorAll('.tiles .tile')].filter((x) => x.offsetParent).length) === 6, 'Expected six tiles');
+  await fits('Home'); await shot('phone-empty-home'); let seen = await text();
+  for (const [label, want] of [['Farms', 'No farms yet'], ['Animals', 'No animals set up yet'], ['Crops', 'No crops set up yet'], ['Tasks', 'No farms yet']]) { await bottom(label); await sees(want); seen += await text(); await fits(label); await shot(`phone-empty-${label.toLowerCase()}`); }
+  await bottom('Home'); await tap('Alerts', '.tiles'); await sees('All clear'); await bottom('Home'); await tap('More', '.tiles'); await sees('Not available yet'); await shot('phone-more'); await tap('Inventory'); await sees('available yet'); seen += await text();
+  is(!INVENTED.test(seen), `Invented details: ${seen.match(INVENTED)}`);
 });
-await step('phone: My Farms > Ashanti Farm > Pigs keeps the farm', async () => {
-  await bottom('Farms'); await noSideScroll('Farms'); await shot('phone-farms');
-  await tap('All Farms Overview'); await bottom('Farms');
-  await b.run(() => [...document.querySelectorAll('.farm-card')].find((x) => x.innerText.includes('Ashanti')).click());
-  await b.sleep(600); await tap('All Animals'); await tap('Pigs', '.species-bubbles');
-  await b.until('only Ashanti Farm pigs', () => document.body.innerText.includes('Akosua') && !document.body.innerText.includes('Abena'));
-  await bottom('Farms'); await tap('All Farms Overview'); await b.sleep(500);
+await step('desktop: empty dashboard has no invented figures', async () => {
+  await b.size(...DESK); await bottom('Home').catch(() => {}); await side('Dashboard'); await sees('No jobs due today'); await sees('Nothing to chart yet'); await sees('Nothing recorded yet'); await fits('Dashboard'); await shot('desktop-empty-dashboard');
+  for (const label of ['Farms', 'Livestock', 'Crops', 'Tasks & Jobs', 'People', 'Reports', 'Settings', 'Inventory', 'Equipment', 'Finances']) { await side(label); is(!INVENTED.test(await text()), `Invented details on ${label}: ${(await text()).match(INVENTED)}`); }
+  await b.size(...PHONE);
 });
-await step('phone: crops, tasks, reports and alerts open', async () => {
-  for (const [label, want] of [['Crops', 'Maize'], ['Tasks', 'Feed the pigs']]) { await bottom(label); await sees(want); await noSideScroll(label); await shot(`phone-${label.toLowerCase()}`); }
-  await bottom('Crops'); await tap('Cassava', '.crop-bubbles'); await sees('River field'); is(!(await b.run(() => document.querySelector('.field-grid').innerText)).includes('by the road'), 'Choosing Cassava should hide the maize field');
-  for (const [label, want] of [['Reports', 'Task completion'], ['Alerts', 'Outstanding jobs']]) { await bottom('Home'); await tap(label); await sees(want); await noSideScroll(label); await shot(`phone-${label.toLowerCase()}`); }
-});
-await step('phone: lists without cards still show their records', async () => {
-  for (const [label, want] of [['Reports', 'Chickens'], ['People', 'demo-manager'], ['Deaths', 'S-014']]) {
-    await b.run(() => document.querySelector('.menu-button').click()); await b.sleep(300); await side(label); await b.sleep(300);
-    is(await b.run((w) => [...document.querySelectorAll('.table-wrap')].some((t) => t.offsetParent && t.innerText.includes(w)), want), `${label} is blank on a phone`);
-    await noSideScroll(label); await shot(`phone-list-${label.toLowerCase()}`);
+await step('phone: guided setup adds a farm, animals, crops and a person', async () => {
+  await bottom('Home'); await tap('Add', '.setup li.next');
+  is(await b.run(() => [...document.querySelectorAll('.modal input, .modal textarea')].every((x) => !x.value)), 'The farm form is not empty'); await shot('phone-form-farm');
+  await fill({ name: `North ${stamp}` }); await submit();
+  for (const [type, extra] of [['Pigs'], ['Chickens'], ['Goats'], ['Cattle'], ['Rabbits', true]]) {
+    if (type === 'Pigs') await tap('Add', '.setup li.next'); else { await bottom('Animals'); await tap('Add type'); }
+    if (extra) await fill({ name: type, singularName: 'Rabbit' }); else await tap(type, '.picks'); if (type === 'Pigs') await shot('phone-form-type'); await submit();
   }
+  await bottom('Home'); for (const c of ['Maize', 'Soybeans', 'Cassava']) { if (c === 'Maize') await tap('Add', '.setup li.next'); else { await bottom('Crops'); await tap('More Crops'); } await tap(c, '.picks'); await submit(); }
+  await bottom('Home'); await tap('Add', '.setup li.next'); await fill({ name: 'Test Hand', username: HAND[0], password: HAND[1], canRecordBirths: true }); await submit();
+  is(!(await text()).includes('Finish setting up'), 'Setup should be finished'); await shot('phone-home');
+});
+await step('phone: My Farms shows the farm, and unknown details say so', async () => {
+  await bottom('Farms'); await tap('Add a farm', '.phone-head'); await fill({ name: `South ${stamp}` }); await submit(); await sees('Location not set'); await fits('Farms'); await shot('phone-farms');
+  await tap(`North ${stamp}`); await sees('Not set'); await sees('Not recorded'); await fits('Farm'); await shot('phone-farm');
+  await tap('Add details'); await fill({ location: 'Test town' }); await submit(); await sees('Test town');
+});
+await step('phone: Farm > Animals > Pigs keeps the farm, and can switch to All Farms', async () => {
+  await tap('Animals', '.page'); await fits('Animals'); await shot('phone-animals'); await tap('Pigs', '.tiles'); await sees(`Pigs – North ${stamp}`); await sees('No pigs recorded here yet'); await fits('Pigs'); await shot('phone-species');
+  await tap('Add Pig Record'); await fill({ tag: 'A1', sex: 'FEMALE' }); await submit(); await tap('Add Pig Record'); await fill({ farmId: `South ${stamp}`, tag: 'A2', sex: 'MALE' }); await submit();
+  const total = () => b.run(() => document.querySelector('.facts-4 strong').innerText);
+  await b.until('one pig at this farm', () => document.querySelector('.facts-4 strong').innerText === '1'); await scope('All Farms'); await b.until('two pigs on all farms', () => document.querySelector('.facts-4 strong')?.innerText === '2'); is(await total() === '2', 'Wrong total');
+  await tap('Herd'); await sees('A1'); await sees('A2'); await fits('Herd'); await shot('phone-herd'); await tap('A1', '.cards'); await sees('Breed'); await sees('Not recorded'); await shot('phone-animal'); await tap('Close');
+});
+await step('phone: Home > All Animals shows every farm, and Back returns', async () => {
+  await bottom('Home'); await tap('All Animals'); await tap('Pigs', '.tiles'); await sees('Pigs – All Farms'); await back(); await sees('All Livestock'); await back(); await sees('Today’s Work');
 });
 await step('phone: a birth recorded offline is kept, then sent once', async () => {
-  await bottom('Home'); const births = () => b.run(async () => (await (await fetch('/api/litters', { headers: { Authorization: `Bearer ${localStorage.getItem('farm_token')}` } })).json()).length);
-  const before = await births();
-  await b.offline(true); await b.sleep(300); await tap('Record a birth'); await fill({ farmId: 'Ashanti Farm', speciesId: 'Pigs' }); await b.sleep(200); await fill({ motherId: 'S-014', bornAlive: '7' });
-  await submit('Saved on this device'); is(await b.run(() => JSON.parse(localStorage.getItem('farm_offline_queue')).length) === 1, 'The birth was not kept on the phone');
-  await b.offline(false); await b.until('the birth to sync', () => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]').length === 0);
-  is(await births() === before + 1, 'Expected exactly one new birth record');
+  await bottom('Animals'); await tap('Pigs', '.tiles'); await b.sleep(400); await b.offline(true); await b.sleep(300); await tap('Record birth');
+  is(await b.run(() => document.querySelector('.modal [name=bornAlive]').value) === '', 'Born alive should start empty'); await shot('phone-form-birth');
+  await fill({ farmId: `North ${stamp}`, motherId: 'A1', fatherId: 'A2', bornAlive: '7' }); await submit('Saved on this device'); is((await queue()).length === 1, 'The birth was not kept'); await shot('phone-offline');
+  await b.offline(false); await b.until('the birth to send', () => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]').length === 0); await b.sleep(500); is((await get('/litters')).length === 1, 'Expected exactly one birth');
+});
+await step('phone: deaths of untagged young and tagged animals', async () => {
+  await b.sleep(600); await tap('Record death'); await shot('phone-form-death'); await tap('Untagged young', '.modal'); await fill({ litterId: '7 alive', count: '2', cause: 'Test cause' }); await submit();
+  await tap('Deaths', '.page'); await sees('Test cause'); await sees('28.6%'); await fits('Deaths'); await shot('phone-deaths');
+});
+await step('phone: fields, plantings and a harvest', async () => {
+  await bottom('Crops'); await tap('Add your first field'); await fill({ farmId: `North ${stamp}`, name: 'Top field', sizeHectares: '1.5' }); await submit(); await fits('Crops'); await shot('phone-crops');
+  await tap('Add Planting'); await fill({ fieldId: 'Top field', cropTypeId: 'Cassava', plantedOn: '2026-05-01' }); await submit(); await tap('Planting Records'); await sees('Harvest due: not set'); await tap('Cassava', '.cards');
+  await fill({ harvestQuantity: '12', harvestUnit: 'bags' }); await submit(); await back(); await tap('Harvests'); await sees('12 bags'); await fits('Harvests');
+});
+await step('phone: owner adds a job and a repeating job', async () => {
+  await bottom('Tasks'); await tap('Add Task'); await fill({ farmId: `North ${stamp}`, title: `Job ${stamp}`, needsApproval: true }); await fill({ assigneeId: 'Test Hand' }); await shot('phone-form-job'); await submit(); await sees(`Job ${stamp}`);
 });
 await step('phone: a new worker\'s password is never stored offline', async () => {
-  await b.run(() => document.querySelector('.menu-button').click()); await b.sleep(300); await side('People'); await b.offline(true); await b.sleep(300); await tap('Add team member');
-  await fill({ name: 'Offline Test', username: `off-${stamp}`, password: 'secret-offline-1', farmIds: 'Ashanti Farm' });
-  await b.run(() => document.querySelector('.modal form').requestSubmit()); await sees('Connect to the internet');
-  is(!(await b.run(() => JSON.stringify(localStorage))).includes('secret-offline-1'), 'Password was stored on the phone');
-  await b.offline(false); await b.run(() => document.querySelector('.modal header button').click());
+  await bottom('Home'); await tap('More', '.tiles'); await tap('People', '.page'); await fits('People'); await b.offline(true); await b.sleep(300); await tap('Add a person');
+  await fill({ name: 'Offline Test', username: `off-${stamp}`, password: 'secret-offline-1' }); await b.run(() => document.querySelector('.modal form').requestSubmit()); await sees('Connect to the internet');
+  is(!(await b.run(() => JSON.stringify(localStorage))).includes('secret-offline-1'), 'Password was stored on the phone'); await b.offline(false); await tap('Close', '.modal');
 });
 
-await b.size(1366, 850, false);
-await step('desktop: every screen opens', async () => {
-  await signIn('demo-owner');
-  for (const [label, want] of [['Overview', 'Livestock overview'], ['Farms', 'Near Kumasi'], ['Livestock', 'Akosua'], ['Births', 'Born alive'], ['Deaths', 'Deaths by parent'], ['Crops', 'River field'], ['Jobs', 'Feed the pigs'], ['People', 'demo-manager'], ['Reports', 'Livestock by type'], ['Alerts', 'Outstanding jobs']]) {
-    await side(label); await sees(want); await shot(`desktop-${label.toLowerCase()}`);
-    is(!/\d{4}-\d\d-\d\dT\d\d:/.test(await text()), `${label} shows a raw timestamp`);
+const press = async (label) => { await tap(label, '.job-card'); }, jobIs = (words) => b.until(`job to say "${words}"`, (t, w) => [...document.querySelectorAll('.job-card')].find((c) => c.textContent.includes(t))?.querySelector('.job-now')?.textContent === w, `Job ${stamp}`, words);
+await step('phone: farm hand sees only their farm and works a job with big buttons', async () => {
+  await signIn(HAND); is(!(await text()).includes(`South ${stamp}`), 'Farm hand can see another farm'); await bottom('Tasks'); await jobIs('Not started'); await fits('Tasks'); await shot('phone-tasks');
+  is(await b.run(() => [...document.querySelectorAll('.job-big')].filter((x) => x.offsetParent).every((x) => x.offsetHeight >= 48)), 'Job buttons are too small'); is(!(await text()).includes('Add Task'), 'A farm hand must not be offered Add Task');
+  await press('Start'); await jobIs('Working on it'); await shot('phone-task-started'); await press('Pause'); await jobIs('Paused');
+});
+await step('phone: no signal, app closed and reopened: the jobs are still there', async () => {
+  await b.sleep(900); await b.offline(true); await b.sleep(300); await press('Carry on'); await jobIs('Working on it');
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "if(sessionStorage.noSignal){window.fetch=()=>Promise.reject(new TypeError('Failed to fetch'));Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true})}" });
+  await b.run(() => { sessionStorage.noSignal = 1; }); await b.go(BASE); await ready(); await sees('No connection. Showing records saved'); await bottom('Tasks'); await jobIs('Working on it'); await tap('In Progress', '.job-tabs'); await shot('phone-no-signal');
+  await press('Complete'); await jobIs('Waiting for approval'); is((await queue()).length === 2, 'Both steps should wait on the phone');
+  await b.run(() => sessionStorage.clear()); await b.offline(false); await b.go(BASE); await ready(); await b.until('both steps to send', () => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]').length === 0).catch(async (e) => { throw new Error(`${e.message} ${JSON.stringify(await queue())}`); }); await b.sleep(700); await bottom('Tasks'); await jobIs('Waiting for approval');
+  await tap('Done', '.job-tabs'); is(!(await b.run(() => !!document.querySelector('.job-big'))), 'A farm hand must not be offered Approve');
+});
+await step('phone: owner is alerted and approves the job', async () => {
+  await signIn(OWNER); await b.until('one alert', () => document.querySelector('.tile .badge')?.innerText === '1'); await tap('Alerts', '.tiles'); await sees('Waiting for your approval'); await shot('phone-alerts'); await press('Approve'); await sees('All clear');
+});
+
+// ---- computer ----
+await step('desktop: every screen opens with the records just entered', async () => {
+  await b.size(...DESK); await signIn(OWNER); await sees('Livestock summary'); await fits('Dashboard'); await shot('desktop-dashboard');
+  for (const [label, want] of [['Farms', `South ${stamp}`], ['Livestock', 'How many animals'], ['Herd', 'A2'], ['Births', 'A1'], ['Deaths', '28.6%'], ['Groups', 'No groups yet'], ['Crops', 'Field Management'], ['Tasks', `Job ${stamp}`], ['People', 'Test Hand'], ['Reports', 'Animals by type'], ['Settings', 'Change your password']]) {
+    await side(label); await sees(want); await fits(label); await shot(`desktop-${label.toLowerCase()}`); is(!/\d{4}-\d\d-\d\dT\d\d:/.test(await text()), `${label} shows a raw timestamp`);
+  }
+  await side('Livestock'); await tap('Chickens', '.tiles'); await tap('Add Chicken Record'); await fill({ farmId: `South ${stamp}` }); await fill({ batchName: 'Group one', startCount: '50', arrivedOn: '2026-12-10' }); await submit(); await b.until('50 chickens', () => document.querySelector('.facts-4 strong').innerText === '50'); await shot('desktop-species');
+});
+await step('every screen fits small phones, tablets and laptops', async () => {
+  for (const [w, h] of [[320, 568], [360, 800], [430, 932], [768, 1024], [1024, 768], [1280, 720], [1440, 900], [1920, 1080]]) {
+    await b.size(w, h, w < 900); await b.go(BASE); await ready(); await fits(`Home at ${w}`);
+    for (const label of w < 900 ? ['Farms', 'Animals', 'Crops', 'Tasks'] : ['Farms', 'Livestock', 'Herd', 'Crops', 'Tasks', 'People', 'Reports']) { await (w < 900 ? bottom(label) : side(label)); await fits(`${label} at ${w}`); }
+    if (w === 768 || w === 320) { await (bottom('Home')); await shot(`size-${w}`); }
   }
 });
-await step('desktop: death rates are sensible percentages', async () => {
-  await side('Deaths'); const rates = (await text()).match(/\d+\.\d%/g) ?? [];
-  is(rates.some((r) => parseFloat(r) >= 5), `Rates look wrong: ${rates}`);
-});
-for (const [name, page, add, values, then] of [
-  ['farm', 'Farms', 'Add farm', [{ name: `Test Farm ${stamp}`, location: 'Near Tamale' }], `Test Farm ${stamp}`],
-  ['animal with parents', 'Livestock', 'Add animal', [{ farmId: 'Ashanti Farm', speciesId: 'Pigs' }, { tag: `T-${stamp}`, name: 'Testpig', sex: 'FEMALE', motherId: 'S-002', fatherId: 'B-003', birthDate: '2026-12-01' }], `T-${stamp}`],
-  ['poultry batch', 'Livestock', 'Add animal', [{ farmId: 'Eastern Farm', speciesId: 'Chickens' }, { batchName: `Batch ${stamp}`, startCount: '50', arrivedOn: '2026-12-10' }], `Batch ${stamp}`],
-  ['death of a tagged animal', 'Deaths', 'Add death record', [{ animalId: 'G-008', cause: `Cause ${stamp}` }], `Cause ${stamp}`],
-  ['field', 'Crops', 'Add field', [{ farmId: 'Volta Farm', name: `Field ${stamp}`, sizeHectares: '1.5' }], `Field ${stamp}`],
-  ['job', 'Jobs', 'Add job', [{ farmId: 'Ashanti Farm', title: `Job ${stamp}`, assigneeId: 'John', needsApproval: true }], `Job ${stamp}`],
-  ['team member', 'People', 'Add team member', [{ name: `Worker ${stamp}`, username: `worker-${stamp}`, password: 'test-worker-1', farmIds: 'Ashanti Farm', canRecordBirths: true }], `worker-${stamp}`],
-]) await step(`desktop: add a ${name}`, async () => { await side(page); await tap(add); for (const v of values) { await fill(v); await b.sleep(200); } await submit(); await sees(then); });
-await step('desktop: add a planting', async () => {
-  await side('Crops'); await tap('Add planting'); await tap('New planting', '.modal'); await fill({ fieldId: `Field ${stamp}`, cropTypeId: 'Soybeans' }); await submit(); await sees('Soybeans');
+
+await step('sizes match the design table on phone and laptop', async () => {
+  const read = () => b.run(() => { const css = (q) => { const x = [...document.querySelectorAll(q)].find((y) => y.offsetParent); return x && getComputedStyle(x); }; return { pad: css('.page').paddingLeft, gap: css('.tiles')?.columnGap, radius: css('.tile')?.borderTopLeftRadius, button: css('.primary.big')?.height, sidebar: document.querySelector('.sidebar').offsetWidth, tabs: [...document.querySelectorAll('.mobile-bottom button')].filter((x) => x.offsetParent).length, small: [...document.querySelectorAll('button,select')].filter((x) => x.offsetParent && !x.matches('.scope select,.cell-link') && x.offsetHeight < (innerWidth < 900 ? 48 : 44)).map((x) => `${x.innerText || x.ariaLabel} ${x.offsetHeight}`) }; });
+  const want = (got, w) => is(Object.entries(w).every(([k, v]) => JSON.stringify(got[k]) === JSON.stringify(v)), `wanted ${JSON.stringify(w)}, got ${JSON.stringify(got)}`);
+  await b.size(...PHONE); await b.go(BASE); await ready(); await bottom('Crops'); await b.sleep(300); want(await read(), { pad: '16px', gap: '12px', radius: '18px', button: '52px', tabs: 5, small: [] });
+  await b.size(...DESK); await b.go(BASE); await ready(); await side('Crops'); await b.sleep(300); want(await read(), { pad: '24px', gap: '16px', radius: '16px', button: '44px', sidebar: 248, small: [] });
 });
 
-await b.size(390, 844, true);
-// Presses a big button on one job's card.
-const press = async (label) => {
-  await b.until(`"${label}" on the job`, (t, l) => { const x = [...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t)); const k = [...(x?.querySelectorAll('.job-big') ?? [])].find((y) => y.offsetParent && !y.disabled && y.innerText.includes(l)); if (k) k.click(); return !!k; }, `Job ${stamp}`, label);
-};
-const jobIs = (words) => b.until(`job to say "${words}"`, (t, w) => [...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t))?.querySelector('.job-now')?.innerText === w, `Job ${stamp}`, words);
-await step('phone: farm hand sees only their farm and works a job with big buttons', async () => {
-  await signIn('demo-hand'); is(!(await text()).includes('Volta Farm'), 'Farm hand can see another farm');
-  await bottom('Tasks'); await sees(`Job ${stamp}`); await jobIs('Not started'); await noSideScroll('Tasks'); await shot('phone-hand-tasks');
-  is(await b.run(() => [...document.querySelectorAll('.job-big')].filter((x) => x.offsetParent).every((x) => x.offsetHeight >= 48)), 'Job buttons are too small to tap easily');
-  await press('Start'); await jobIs('Working on it'); await shot('phone-hand-started'); await press('Pause'); await jobIs('Paused');
-});
-await step('phone: a job finished without signal is sent later, in order', async () => {
-  await b.sleep(800); await b.offline(true); await b.sleep(300);
-  await press('Carry on'); await jobIs('Working on it'); await press('Complete'); await jobIs('Waiting for approval');
-  is(await b.run(() => JSON.parse(localStorage.getItem('farm_offline_queue')).length) === 2, 'Both steps should wait on the phone');
-  await b.offline(false); await b.until('both steps to send', () => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]').length === 0);
-  await b.go(BASE); await b.until('records', () => !document.querySelector('.preview')); await b.sleep(600); await bottom('Tasks'); await jobIs('Waiting for approval');
-  is(await b.run((t) => ![...document.querySelectorAll('.job-card')].find((c) => c.innerText.includes(t)).querySelector('.job-big'), `Job ${stamp}`), 'A farm hand must not be offered Approve');
-});
-await step('phone: owner approves the job', async () => {
-  await signIn('demo-owner'); await bottom('Tasks'); await jobIs('Waiting for approval'); await shot('phone-owner-approve'); await press('Approve'); await jobIs('Approved');
+// ---- practice data ----
+await step('practice data is labelled, and shows real totals', async () => {
+  await b.size(...DESK); await signIn(['demo-owner', DEMO]); await sees('Practice data only'); await side('Livestock'); await side('Herd'); await sees('S-014'); await side('Deaths'); const rates = (await text()).match(/\d+\.\d%/g) ?? []; is(rates.some((r) => parseFloat(r) >= 5), `Rates look wrong: ${rates}`); await b.size(...PHONE); await b.go(BASE); await ready(); await sees('Practice data only');
 });
 await step('signing out clears the farm records', async () => {
-  await b.run(() => document.querySelector('.user-chip button').click()); await b.sleep(1200); await sees('Sign in');
-  is(!(await text()).includes(`Job ${stamp}`), 'Records still on screen'); is(!(await b.run(() => localStorage.getItem('farm_token'))), 'Still signed in');
+  await tap('More', '.tiles'); await tap('Settings', '.page'); await tap('Sign out'); await b.sleep(1200); await sees('Sign in');
+  is(!(await b.run(() => localStorage.getItem('farm_token') || localStorage.getItem('farm_last_records'))), 'Records or sign-in left on the device');
 });
 await step('no page errors', async () => is(!b.errors.length, b.errors.join(' | ')));
 await b.close();

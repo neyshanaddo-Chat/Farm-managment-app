@@ -11,7 +11,7 @@ export const adminRouter = Router();
 adminRouter.use(requireRole('SYSTEM_ADMIN'));
 
 adminRouter.get('/organizations', h(async (_req, res) => {
-  res.json(await prisma.organization.findMany({ orderBy: { createdAt: 'asc' } }));
+  res.json(await prisma.organization.findMany({ orderBy: { createdAt: 'asc' }, include: { users: { where: { role: 'OWNER', archivedAt: null }, select: { id: true, name: true, username: true } } } }));
 }));
 
 adminRouter.post('/organizations', h(async (req, res) => {

@@ -210,3 +210,55 @@ describe('tasks', () => {
     expect(o.livestock.find((l: { name: string }) => l.name === 'Pigs').total).toBe(22);
   });
 });
+
+describe('password reset codes', () => {
+  const use = async (username: string, code: string, newPassword: string) => {
+    const { app } = await import('./helpers.js');
+    const { default: request } = await import('supertest');
+    return request(app).post('/api/auth/reset-with-code').send({ username, code, newPassword });
+  };
+  const person = async (username: string) => (await owner.get('/api/users')).body.find((u: { username: string }) => u.username === username);
+
+  it('an owner can make a code for a worker, which works once and never shows the password', async () => {
+    const r = await owner.post(`/api/users/${w.hand.id}/reset-code`);
+    expect(r.status).toBe(200);
+    expect(r.body.code).toMatch(/^[A-HJKMNP-Z2-9]{8}$/);
+    expect((await login('hand')).length).toBeGreaterThan(0); // the old password works until the code is used
+    expect((await use('hand', 'WRONGXYZ', 'brand-new-1')).status).toBe(400);
+    expect((await use('nobody', r.body.code, 'brand-new-1')).body.error).toBe((await use('hand', 'WRONGXYZ', 'brand-new-1')).body.error);
+    expect((await use('hand', r.body.code, 'short')).status).toBe(400);
+    const typed = `${r.body.code.slice(0, 4)}-${r.body.code.slice(4)}`.toLowerCase();
+    const ok = await use('HAND', typed, 'brand-new-1');
+    expect(ok.status).toBe(200);
+    expect(JSON.stringify(ok.body)).not.toMatch(/hash/i);
+    expect((await as(ok.body.token).get('/api/auth/me')).body.username).toBe('hand');
+    await expect(login('hand')).rejects.toThrow();
+    await login('hand', 'brand-new-1');
+    expect((await use('hand', r.body.code, 'brand-new-2')).status).toBe(400);
+  });
+  it('a newer code replaces the old one, and an expired code is refused', async () => {
+    const { prisma } = await import('../src/db.js');
+    const first = (await owner.post(`/api/users/${w.hand.id}/reset-code`)).body.code, second = (await owner.post(`/api/users/${w.hand.id}/reset-code`)).body.code;
+    expect((await use('hand', first, 'brand-new-3')).status).toBe(400);
+    await prisma.user.update({ where: { id: w.hand.id }, data: { resetCodeExpiresAt: new Date(Date.now() - 1000) } });
+    expect((await use('hand', second, 'brand-new-3')).status).toBe(400);
+  });
+  it('only the right people can make codes', async () => {
+    const boss = await person('owner');
+    expect((await manager.post(`/api/users/${w.hand.id}/reset-code`)).status).toBe(403);
+    expect((await hand.post(`/api/users/${w.hand.id}/reset-code`)).status).toBe(403);
+    expect((await outsider.post(`/api/users/${w.hand.id}/reset-code`)).status).toBe(404);
+    expect((await owner.post(`/api/users/${boss.id}/reset-code`)).status).toBe(403);
+    const me = (await admin.get('/api/auth/me')).body;
+    expect((await admin.post(`/api/users/${me.id}/reset-code`)).status).toBe(404);
+  });
+  it('the administrator sees each business owner and can reset them', async () => {
+    const orgs = (await admin.get('/api/admin/organizations')).body;
+    const boss = orgs.find((o: { name: string }) => o.name === 'Uncle farms').users;
+    expect(boss).toHaveLength(1);
+    expect(Object.keys(boss[0]).sort()).toEqual(['id', 'name', 'username']);
+    const r = await admin.post(`/api/users/${boss[0].id}/reset-code`);
+    expect((await use('owner', r.body.code, 'owner-new-1')).status).toBe(200);
+    await login('owner', 'owner-new-1');
+  });
+});

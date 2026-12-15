@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
@@ -68,6 +69,23 @@ usersRouter.patch('/:id', h(async (req, res) => {
   });
   await audit(req.user, 'user.update', 'User', user.id, { ...rest, farmIds, passwordChanged: !!password });
   res.json({ ...publicUser(user), farmIds: user.farmAccess.map((a) => a.farmId) });
+}));
+
+// No 0/O, 1/I/L: the code is meant to be read out over the phone.
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+// Makes a one-time code so the person can choose a new password themselves. Only its hash is kept, and it is returned once.
+// The system administrator may do this for anyone but an administrator; an owner for their own managers and farm hands.
+usersRouter.post('/:id/reset-code', h(async (req, res) => {
+  if (!isOwnerLevel(req.user)) throw forbidden('Only the owner can reset passwords');
+  const admin = req.user.role === 'SYSTEM_ADMIN';
+  const target = await prisma.user.findFirst({ where: { id: req.params.id, archivedAt: null, ...(admin ? {} : { organizationId: orgId(req.user) }) } });
+  if (!target || target.role === 'SYSTEM_ADMIN') throw notFound('Person not found');
+  if (target.role === 'OWNER' && !admin) throw forbidden('Change your own password in Settings');
+  const code = Array.from({ length: 8 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await prisma.user.update({ where: { id: target.id }, data: { resetCodeHash: await bcrypt.hash(code, 10), resetCodeExpiresAt: expiresAt } });
+  await audit(req.user, 'user.resetCode', 'User', target.id);
+  res.json({ code, expiresAt });
 }));
 
 usersRouter.post('/:id/archive', h(async (req, res) => {

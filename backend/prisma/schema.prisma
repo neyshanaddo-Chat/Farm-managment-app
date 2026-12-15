@@ -83,6 +83,8 @@ model User {
   email          String?       @unique
   username       String        @unique
   passwordHash   String
+  resetCodeHash      String? // one-time code for choosing a new password; cleared when used
+  resetCodeExpiresAt DateTime?
   role           Role
   // Fine-grained switches the owner can turn on per person.
   canRecordBirths Boolean      @default(true)

@@ -16,6 +16,7 @@ Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` 
 | POST | `/auth/login` | `{ username, password }` | Returns `{ token, user }`. The token lasts 30 days. |
 | GET | `/auth/me` | | Person, `permissions`, `organization`, `farmIds` |
 | POST | `/auth/change-password` | `{ currentPassword, newPassword }` | |
+| POST | `/auth/reset-with-code` | `{ username, code, newPassword }` | Uses a one-time code. Returns `{ token, user }` like login. 20 tries per 15 minutes. |
 
 `user.role` is one of `SYSTEM_ADMIN`, `OWNER`, `MANAGER` or `FARM_HAND`. Use it and `permissions` to decide what to show. The server enforces the same rules either way.
 
@@ -26,6 +27,7 @@ Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` 
 | POST | `/users` | `{ name, username, password, role: MANAGER or FARM_HAND, farmIds, phone?, canRecordBirths?, canRecordDeaths?, canEditAnimals?, canManageTasks? }` | Owner. A manager can add farm hands to their own farms only. |
 | PATCH | `/users/:id` | any of the above, or `password` | Owner |
 | POST | `/users/:id/archive` | | Owner |
+| POST | `/users/:id/reset-code` | | Returns `{ code, expiresAt }` once. Owner for their managers and farm hands; system administrator for owners too. Works once, for 24 hours. The old password works until the code is used. |
 
 ## Farms
 | Method | Path | Body | Who |
@@ -109,4 +111,4 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 | GET | `/stats/deaths-by-parent` | `?speciesId&farmId&months=12` (speciesId optional; leave it out for all species) returns `{ averageDeathRate, parents: [{ species, parent, role, litters, bornAlive, died, deathRate, aboveAverage }] }`, worst first |
 
 ## Platform admin (system administrator only)
-`GET /admin/organizations`, `POST /admin/organizations { name, owner: { name, username, password } }`, `POST /admin/organizations/:id/enter`
+`GET /admin/organizations` (each with its owners in `users`), `POST /admin/organizations { name, owner: { name, username, password } }`, `POST /admin/organizations/:id/enter`

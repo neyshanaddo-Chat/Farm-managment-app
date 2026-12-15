@@ -54,6 +54,12 @@ export function deathsByParent(litters: Litter[]): ParentStats {
   return { averageDeathRate, parents: [...rows.values()].map((r) => { const deathRate = r.bornAlive ? r.died / r.bornAlive : null; return { ...r, deathRate, aboveAverage: deathRate !== null && averageDeathRate !== null && deathRate > averageDeathRate }; }).sort((a, b) => (b.deathRate ?? 0) - (a.deathRate ?? 0)) };
 }
 
+/** Chooses a new password with a one-time code, and signs in. */
+export async function resetWithCode(username: string, code: string, newPassword: string) {
+  const r = await api<{ token: string; user: User }>('/auth/reset-with-code', { method: 'POST', body: JSON.stringify({ username, code, newPassword }) });
+  token.set(r.token);
+}
+
 // Repeating jobs are templates: the backend makes each day's copies when asked, so ask when the app opens.
 // Farm hands may not create jobs, and a failure here must not stop the records loading.
 let jobsMadeFor = '';

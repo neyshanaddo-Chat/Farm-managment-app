@@ -129,3 +129,8 @@ h1,h2,p,dl,dd,figure,ol,ul{margin:0;padding:0}ol,ul{list-style:none}small{font-s
  .mobile-bottom button{color:#4a4f4c;font-weight:700}.mobile-bottom button:not(:last-child) svg{fill:currentColor}.page-home .tile-art{width:88px;height:88px}.page-home .trio{transform:scale(1.12)}
  .species-hero{height:196px}.species-hero>span{width:166px;height:166px;bottom:24px}
 }
+/* Removing */
+.danger{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 18px;border:0;border-radius:16px;background:var(--bad);color:#fff;font-weight:800}.danger-link{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 14px;border:0;background:none;color:#a82c2c;font-weight:700;justify-self:center}.job-card .danger-link{justify-self:start;padding:0}
+.icon.bin{color:#a82c2c;flex:none}.bin-cell{padding:0 6px;width:52px}.confirm{display:grid;gap:12px;padding-bottom:8px}.confirm p{font-size:17px;margin-bottom:6px}.leave{width:100%;display:grid;gap:8px;padding:12px 0}
+.notice .undo{margin-left:auto;padding:0 12px;font-size:16px;font-weight:800;text-decoration:underline;text-underline-offset:3px;color:inherit}.notice .undo+.dismiss{margin-left:0}
+@media(min-width:900px){.danger-link{min-height:44px;justify-self:start}}

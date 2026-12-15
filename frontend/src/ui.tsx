@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, Minus, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Minus, Plus, Search, Trash2, X } from 'lucide-react';
 
 export const day = (v?: string | null) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : null);
 export const today = () => new Date().toISOString().slice(0, 10);
@@ -18,19 +18,20 @@ export function Row({ art, title, sub, value, onClick }: { art?: ReactNode; titl
 export const Tile = ({ art, label, badge, sub, onClick }: { art: ReactNode; label: string; badge?: number; sub?: string; onClick: () => void }) => <button className="tile" onClick={onClick}>{!!badge && <i className="badge">{badge}</i>}<span className="tile-art">{art}</span><b>{label}</b>{sub && <small>{sub}</small>}</button>;
 
 /** A list of records: cards on a phone, a table on a computer. */
-export type Rec = { id: string; art: ReactNode; title: ReactNode; lines: ReactNode[]; cells: ReactNode[]; open?: () => void };
+export type Rec = { id: string; art: ReactNode; title: ReactNode; name?: string; lines: ReactNode[]; cells: ReactNode[]; open?: () => void; remove?: () => void };
+const Bin = ({ r }: { r: { name?: string; remove?: () => void } }) => <button className="icon bin" onClick={r.remove} aria-label={`Remove ${r.name ?? 'this'}`}><Trash2 size={20} /></button>;
 export function Records({ heads, rows, empty }: { heads: string[]; rows: Rec[]; empty: ReactNode }) {
   if (!rows.length) return <>{empty}</>;
   return <>
     <div className="cards phone-only">{rows.map((r) => {
       const inner = <><span className="row-art">{r.art}</span><span className="grow"><b>{r.title}</b>{r.lines.map((l, i) => <small key={i}>{l}</small>)}</span>{r.open && <ChevronRight className="chev" size={20} />}</>;
-      return r.open ? <button className="card" key={r.id} onClick={r.open}>{inner}</button> : <article className="card" key={r.id}>{inner}</article>;
+      return r.open ? <button className="card" key={r.id} onClick={r.open}>{inner}</button> : <article className="card" key={r.id}>{inner}{r.remove && <Bin r={r} />}</article>;
     })}</div>
     <Table heads={heads} rows={rows} className="desk-only" />
   </>;
 }
-export function Table({ heads, rows, className = '' }: { heads: string[]; rows: { id: string; cells: ReactNode[]; open?: () => void }[]; className?: string }) {
-  return <div className={`table-wrap ${className}`}><table><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r) => <tr key={r.id}>{r.cells.map((c, i) => <td key={i}>{i === 0 && r.open ? <button className="cell-link" onClick={r.open}>{c}</button> : c}</td>)}</tr>)}</tbody></table></div>;
+export function Table({ heads, rows, className = '' }: { heads: string[]; rows: { id: string; name?: string; cells: ReactNode[]; open?: () => void; remove?: () => void }[]; className?: string }) {
+  return <div className={`table-wrap ${className}`}><table><thead><tr>{heads.map((h) => <th key={h}>{h}</th>)}{rows.some((r) => r.remove) && <th><span className="sr">Remove</span></th>}</tr></thead><tbody>{rows.map((r) => <tr key={r.id}>{r.cells.map((c, i) => <td key={i}>{i === 0 && r.open ? <button className="cell-link" onClick={r.open}>{c}</button> : c}</td>)}{r.remove && <td className="bin-cell"><Bin r={r} /></td>}</tr>)}</tbody></table></div>;
 }
 export const SearchBox = ({ value, set, label, count }: { value: string; set: (v: string) => void; label: string; count: string }) => <div className="toolbar"><label className="search"><Search size={18} /><input type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => set(e.target.value)} /></label><small>{count}</small></div>;
 

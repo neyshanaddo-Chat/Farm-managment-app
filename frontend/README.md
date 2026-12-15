@@ -1,6 +1,6 @@
 # Farm management frontend
 
-React + TypeScript + Vite frontend for the Farm Management API.
+React + TypeScript + Vite front end for the Farm Management API (`../backend/docs/API.md`).
 
 ## Run locally
 
@@ -13,40 +13,26 @@ npm run dev
 
 Production build: `npm run build`.
 
-## Implemented frontend workflows
+## Where things are
 
-- Responsive desktop sidebar and phone bottom navigation.
-- Login using `POST /auth/login`, authenticated API requests and farm scope selector.
-- Overview, farms, livestock, births, deaths, crops, jobs and team screens.
-- Create forms for farms, tagged animals (including mother/father), litter/birth records (including parent selection and optional newborn tags), individual or group death records, fields, plantings and jobs.
-- Birth register and deaths-by-parent performance table using `/litters` and `/stats/deaths-by-parent`.
-- Job status updates through `/tasks/:id/status`.
-- Offline create queue stored in local storage, using a `clientId` UUID for idempotent sync when connectivity returns.
+- `src/App.tsx`: pages, navigation, loading and what each role can do.
+- `src/forms.tsx`: every form that adds or changes a record.
+- `src/ui.tsx`: tables, cards, charts, empty states.
+- `src/Art.tsx`: the drawings (SVG). Types without their own drawing get a paw or a sprout.
+- `src/store.ts`: records waiting to be sent, and the last records loaded, for use without signal.
 
-## API assumptions / review points
+## Rules this front end follows
 
-- API responses are expected to match `backend/docs/API.md` (arrays for list routes and `{ items, total }` for animals).
-- This frontend intentionally does not alter backend routes, schema, permissions or server behavior.
-- Offline queue currently covers create requests; edits and job status transitions require a live connection.
-- Existing crop types are selected for planting. Create/manage crop types in the backend until a dedicated crop-type management screen is added.
-- Role and permission enforcement remains on the backend. The People screen is read-only in this pass.
+- **No made-up farm details.** A new business starts empty and the owner fills it in through the guided setup. Unknown answers say "Not set" or "Not recorded". Charts only count real records. Demo data lives in the separate "DEMO Farms" business and carries a "Practice data only" banner.
+- Phone and desktop are different on purpose: large illustrated tiles on the phone, a management workspace with a sidebar from 900px.
+- The server decides who may do what. The app only hides buttons a person cannot use.
+- Without signal, farms, animals, births, deaths, groups, fields, plantings, jobs and job steps are kept on the device and sent later with a `clientId`, so nothing is saved twice. New people are never kept, because that would store a password.
+- `public/pitchfork-icon.svg` is the logo and app icon. Do not redraw it.
 
-## Build status and tests
+## Not available yet (no backend)
 
-`npm run build` passes. `node e2e/smoke.mjs` clicks through the built app as an owner and a farm hand, on phone and desktop sizes. GitHub runs it on every pull request against the real backend and a MySQL database with the demo data.
+Inventory, equipment, finances and attendance. The menu shows the first three as not available.
 
+## Tests
 
-## Experience design
-
-The desktop and phone interfaces are intentionally different, following the supplied Farm Management Platform design brief.
-
-- Desktop: professional management workspace with sidebar navigation, dashboard metrics, searchable records and operational tables.
-- Phone: simplified visual home screen with large cards, illustrated animal and crop selection, clear farm scope, and a fixed Home / Farms / Animals / Crops / Tasks navigation bar.
-- The All Farms view is available without first selecting a farm. A selected farm can be switched back to All Farms from the mobile animal scope control.
-- The pitchfork SVG in `public/pitchfork-icon.svg` is reused for the favicon and installed app icon.
-
-## Backend integration
-
-The frontend uses the REST API documented in `../backend/docs/API.md`. Set `VITE_API_BASE_URL` to the backend API base (for example `http://localhost:3000/api`). Data sections are loaded independently so a permission-restricted optional endpoint does not prevent other permitted sections from loading.
-
-The API currently documents farms, people, species, animals, litters, deaths, poultry batches, crops, tasks and dashboard statistics. Inventory, equipment, attendance, finance and full report endpoints are not documented in the current API reference; the frontend does not invent live data for those modules.
+`node e2e/smoke.mjs` clicks through the built app on phone and desktop sizes. It starts an empty business, fills it in, works a job as a farm hand, and checks the app without signal. It needs the demo data and a system administrator (`ADMIN_USERNAME`, `ADMIN_PASSWORD`). GitHub runs it against the real backend and a MySQL database.

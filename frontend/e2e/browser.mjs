@@ -30,7 +30,7 @@ export async function openBrowser(port = 9378) {
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   return {
     send, run, until, errors, sleep,
-    size: (width, height, mobile) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }),
+    size: (width, height, mobile) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: Number(process.env.SCALE || 1), mobile }),
     go: async (url) => { await send('Page.navigate', { url }); await sleep(700); await until('page load', () => document.readyState === 'complete'); },
     offline: (off) => send('Network.emulateNetworkConditions', { offline: off, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }),
     shot: async (opts = {}) => Buffer.from((await send('Page.captureScreenshot', opts)).data, 'base64'),

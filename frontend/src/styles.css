@@ -100,3 +100,7 @@ button.crop-bubble{min-height:40px}.crop-bubble.chosen{border-color:#176B45;back
 
 /* Phones: hide a table only where cards show the same records. Reports, the team list and deaths by parent have no cards, so they were blank. */
 @media(max-width:740px){.table-wrap{display:block;overflow-x:auto}.mobile-record-cards+.table-wrap,.farm-grid+.table-wrap{display:none}.crumb{font-size:0}.crumb b{font-size:14px}}
+
+/* Phones: big job buttons. Desktop keeps the drop-down. */
+.job-phone{display:none}
+@media(max-width:740px){.job-card .status-select{display:none}.job-card b{font-size:17px}.job-card p,.job-card footer{font-size:13px}.job-phone{display:grid;gap:9px;margin-top:12px}.job-now{justify-self:start;padding:6px 12px;border-radius:20px;background:#eef2ee;color:#4c5f51;font-size:13px;font-weight:700}.now-started{background:#e3eefb;color:#1f5f9e}.now-paused,.now-submitted_for_approval{background:#fdf1d6;color:#805600}.now-completed,.now-approved{background:#e2f3e8;color:#176B45}.now-rejected{background:#fde6e1;color:#a5351d}.job-big{min-height:58px;border-radius:14px;border:2px solid #176B45;background:#fff;color:#176B45;font-size:18px;font-weight:800}.job-big.go{background:#176B45;color:#fff}.job-big.wait{border-color:#c98a1b;color:#805600}.job-big:disabled{opacity:.55}.page>.notice{position:sticky;top:64px;z-index:6}}

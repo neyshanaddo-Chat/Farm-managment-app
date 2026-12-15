@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="theme-color" content="#3E6B47"/>
+<title>Farm Manager</title>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="icon" href="/icon.svg"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+<style>
+  html,body{height:100%;margin:0}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:#f6f7f2;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  img{width:132px;height:132px;border-radius:30px;box-shadow:0 12px 30px #2433261f}
+  button{border:0;border-radius:14px;background:#3E6B47;color:#fff;font:600 18px system-ui,sans-serif;padding:16px 44px;cursor:pointer}
+  button:active{transform:scale(.98)}
+  #hint{display:none;max-width:260px;text-align:center;color:#5b6b5c;font-size:14px;line-height:1.4}
+</style>
+</head>
+<body>
+<img src="/icon-512.png" alt="Farm Manager"/>
+<button id="go">Download</button>
+<p id="hint"></p>
+<script>
+  let prompt = null;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const hint = document.getElementById('hint');
+  document.getElementById('go').onclick = async () => {
+    if (standalone) { location.href = '/'; return; }
+    if (prompt) { prompt.prompt(); const r = await prompt.userChoice; prompt = null; if (r.outcome === 'accepted') location.href = '/'; return; }
+    // iPhone and some browsers have no install prompt: say how, only after the tap.
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    hint.textContent = ios ? 'Tap the Share button, then "Add to Home Screen".' : 'Open your browser menu and choose "Install app" or "Add to Home screen".';
+    hint.style.display = 'block';
+  };
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['frontend/**', 'backend/**', '.github/workflows/frontend.yml']
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
     paths: ['frontend/**', 'backend/**', '.github/workflows/frontend.yml']
 jobs:
   build:

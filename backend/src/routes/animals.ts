@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest, notFound } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import type { AuthUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { dateOnly, optionalId, qStr } from '../util.js';
@@ -12,7 +12,7 @@ export const animalsRouter = Router();
 
 const canEdit = (u: AuthUser) => isOwnerLevel(u) || u.role === 'MANAGER' || u.canEditAnimals;
 const body = z.object({
-  farmId: z.string(), speciesId: z.string(), tag: z.string().min(1), name: z.string().nullable().optional(),
+  farmId: z.string().nullable().optional(), speciesId: z.string(), tag: z.string().min(1), name: z.string().nullable().optional(),
   sex: z.enum(['FEMALE', 'MALE', 'UNKNOWN']).default('UNKNOWN'), breed: z.string().nullable().optional(),
   birthDate: dateOnly.nullable().optional(), motherId: optionalId, fatherId: optionalId, notes: z.string().nullable().optional(),
   clientId: z.string().optional(),
@@ -81,7 +81,7 @@ animalsRouter.post('/', h(async (req, res) => {
   if (!canEdit(req.user)) throw forbidden('You cannot add animals');
   const b = body.parse(req.body);
   if (b.clientId) { const dup = await prisma.animal.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
-  await assertFarm(req.user, b.farmId);
+  await assertFarmOrNone(req.user, b.farmId);
   const sp = await prisma.species.findFirst({ where: { id: b.speciesId, organizationId: orgId(req.user) } });
   if (!sp) throw badRequest('Unknown animal type');
   await checkParents(req.user, b.speciesId, b.motherId, b.fatherId);
@@ -94,7 +94,7 @@ animalsRouter.patch('/:id', h(async (req, res) => {
   if (!canEdit(req.user)) throw forbidden('You cannot change animals');
   const cur = await loadAnimal(req.user, req.params.id);
   const b = body.omit({ speciesId: true, clientId: true }).partial().extend({ status: z.enum(['ALIVE', 'SOLD', 'TRANSFERRED']).optional() }).parse(req.body);
-  if (b.farmId) await assertFarm(req.user, b.farmId);
+  if (b.farmId !== undefined) await assertFarmOrNone(req.user, b.farmId);
   await checkParents(req.user, cur.speciesId, b.motherId, b.fatherId, cur.id);
   const a = await prisma.animal.update({ where: { id: cur.id }, data: b });
   await audit(req.user, 'animal.update', 'Animal', a.id, { before: cur, changes: b });

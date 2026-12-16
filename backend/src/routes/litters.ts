@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import { audit } from '../audit.js';
 import { dateOnly, optionalId, qStr } from '../util.js';
 import { checkParents } from './animals.js';
@@ -34,13 +34,13 @@ littersRouter.post('/', h(async (req, res) => {
   const u = req.user;
   if (!(isOwnerLevel(u) || u.role === 'MANAGER' || u.canRecordBirths)) throw forbidden('You cannot record births');
   const b = z.object({
-    farmId: z.string(), speciesId: z.string(), motherId: optionalId, fatherId: optionalId, bornOn: dateOnly,
+    farmId: z.string().nullable().optional(), speciesId: z.string(), motherId: optionalId, fatherId: optionalId, bornOn: dateOnly,
     bornAlive: z.number().int().min(0).max(100), stillborn: z.number().int().min(0).max(100).default(0), notes: z.string().nullable().optional(),
     offspring: z.array(z.object({ tag: z.string().min(1), name: z.string().optional(), sex: z.enum(['FEMALE', 'MALE', 'UNKNOWN']).default('UNKNOWN') })).default([]),
     clientId: z.string().optional(),
   }).parse(req.body);
   if (b.clientId) { const dup = await prisma.litter.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(u)) return res.status(200).json(dup); }
-  await assertFarm(u, b.farmId);
+  await assertFarmOrNone(u, b.farmId);
   const sp = await prisma.species.findFirst({ where: { id: b.speciesId, organizationId: orgId(u) } });
   if (!sp) throw badRequest('Unknown animal type');
   if (b.offspring.length > b.bornAlive) throw badRequest('More newborns tagged than were born alive');

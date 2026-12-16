@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import { audit } from '../audit.js';
 import { dateOnly, qStr } from '../util.js';
 
@@ -33,7 +33,7 @@ deathsRouter.post('/', h(async (req, res) => {
   }).refine((x) => [x.animalId, x.batchId].filter(Boolean).length <= 1 && (x.animalId || x.litterId || x.batchId), 'Give animalId, litterId or batchId').parse(req.body);
   if (b.clientId) { const dup = await prisma.deathRecord.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(u)) return res.status(200).json(dup); }
 
-  let farmId: string, speciesId: string, litterId = b.litterId ?? null, count = b.count;
+  let farmId: string | null, speciesId: string, litterId = b.litterId ?? null, count = b.count;
   if (b.animalId) {
     const a = await prisma.animal.findUnique({ where: { id: b.animalId } });
     await assertRecordFarm(u, a, 'Animal');
@@ -52,7 +52,7 @@ deathsRouter.post('/', h(async (req, res) => {
     if (count > left) throw badRequest(`Only ${left} still alive from that birth`);
     farmId = l!.farmId; speciesId = l!.speciesId;
   }
-  await assertFarm(u, farmId);
+  // The record it came from was checked above, so the death simply follows it, farm or no farm.
   const rec = await prisma.$transaction(async (tx) => {
     if (b.animalId) await tx.animal.update({ where: { id: b.animalId }, data: { status: 'DEAD' } });
     return tx.deathRecord.create({ data: {

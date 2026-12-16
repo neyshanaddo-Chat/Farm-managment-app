@@ -1,6 +1,6 @@
 // Server-side permission checks. The front end hiding a button is never the security control: these are.
 import { prisma } from './db.js';
-import { forbidden, notFound } from './errors.js';
+import { badRequest, forbidden, notFound } from './errors.js';
 import type { AuthUser } from './auth.js';
 
 export const isOwnerLevel = (u: AuthUser) => u.role === 'OWNER' || u.role === 'SYSTEM_ADMIN';
@@ -36,9 +36,16 @@ export async function assertFarm(u: AuthUser, farmId: string) {
   return farm;
 }
 
+/** For saving a record: either a farm the user may use, or no farm yet, which only an owner may choose. */
+export async function assertFarmOrNone(u: AuthUser, farmId?: string | null) {
+  if (farmId) await assertFarm(u, farmId);
+  else if (!isOwnerLevel(u)) throw badRequest('Choose a farm');
+}
+
 /** Loads a farm-owned record and checks the user may see it. Returns 404 rather than 403 for other organisations. */
-export async function assertRecordFarm(u: AuthUser, rec: { organizationId: string; farmId: string } | null, what: string) {
+export async function assertRecordFarm(u: AuthUser, rec: { organizationId: string; farmId: string | null } | null, what: string) {
   if (!rec || rec.organizationId !== orgId(u)) throw notFound(`${what} not found`);
-  await assertFarm(u, rec.farmId);
+  if (rec.farmId) await assertFarm(u, rec.farmId);
+  else if (!isOwnerLevel(u)) throw notFound(`${what} not found`);
   return rec;
 }

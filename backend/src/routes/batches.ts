@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import { dateOnly, qStr } from '../util.js';
 
 export const batchesRouter = Router();
@@ -18,9 +18,9 @@ batchesRouter.get('/', h(async (req, res) => {
 batchesRouter.post('/', h(async (req, res) => {
   const u = req.user;
   if (!(isOwnerLevel(u) || u.role === 'MANAGER' || u.canEditAnimals)) throw forbidden('You cannot add batches');
-  const b = z.object({ farmId: z.string(), speciesId: z.string(), name: z.string().min(1), startCount: z.number().int().min(1), arrivedOn: dateOnly, notes: z.string().optional(), clientId: z.string().optional() }).parse(req.body);
+  const b = z.object({ farmId: z.string().nullable().optional(), speciesId: z.string(), name: z.string().min(1), startCount: z.number().int().min(1), arrivedOn: dateOnly, notes: z.string().optional(), clientId: z.string().optional() }).parse(req.body);
   if (b.clientId) { const dup = await prisma.batch.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(u)) return res.json(dup); }
-  await assertFarm(u, b.farmId);
+  await assertFarmOrNone(u, b.farmId);
   if (!(await prisma.species.findFirst({ where: { id: b.speciesId, organizationId: orgId(u) } }))) throw badRequest('Unknown animal type');
   res.status(201).json(await prisma.batch.create({ data: { ...b, organizationId: orgId(u) } }));
 }));

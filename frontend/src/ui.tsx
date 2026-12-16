@@ -15,7 +15,7 @@ export function Row({ art, title, sub, value, onClick }: { art?: ReactNode; titl
   const inner = <>{art && <span className="row-art">{art}</span>}<span className="grow"><b>{title}</b>{sub && <small>{sub}</small>}</span>{value !== undefined && <strong>{value}</strong>}{onClick && <ChevronRight className="chev" size={20} />}</>;
   return onClick ? <button className="row" onClick={onClick}>{inner}</button> : <div className="row">{inner}</div>;
 }
-export const Tile = ({ art, label, badge, sub, onClick }: { art: ReactNode; label: string; badge?: number; sub?: string; onClick: () => void }) => <button className="tile" onClick={onClick}>{!!badge && <i className="badge">{badge}</i>}<span className="tile-art">{art}</span><b>{label}</b>{sub && <small>{sub}</small>}</button>;
+export const Tile = ({ art, label, badge, level = 'bad', warn, sub, onClick }: { art: ReactNode; label: string; badge?: number; level?: 'bad' | 'warn' | 'ok'; warn?: string; sub?: string; onClick: () => void }) => <button className="tile" onClick={onClick}>{!!badge && <i className={`badge ${level}`}>{badge}</i>}{warn && <i className="dot warn corner" role="img" aria-label={warn} title={warn} />}<span className="tile-art">{art}</span><b>{label}</b>{sub && <small>{sub}</small>}</button>;
 
 /** A list of records: cards on a phone, a table on a computer. */
 export type Rec = { id: string; art: ReactNode; title: ReactNode; name?: string; lines: ReactNode[]; cells: ReactNode[]; open?: () => void; remove?: () => void };

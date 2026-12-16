@@ -111,7 +111,7 @@ await step('phone: the new owner sees honest empty pages and nothing invented', 
   await signIn(OWNER); await sees('set up your farm');
   is(await b.run(() => [...document.querySelectorAll('.tiles .tile')].filter((x) => x.offsetParent).length) === 6, 'Expected six tiles');
   await fits('Home'); await shot('phone-empty-home'); let seen = await realText(); is(await examples() === 0, 'No example belongs on Home');
-  for (const [label, want] of [['Farms', 'No farms yet'], ['Animals', 'No animals set up yet'], ['Crops', 'No crops set up yet'], ['Tasks', 'No farms yet']]) { await bottom(label); await sees(want); is(await examples() === (label === 'Tasks' ? 0 : 1), `Expected one example on ${label}`); seen += await realText(); await fits(label); await shot(`phone-empty-${label.toLowerCase()}`); }
+  for (const [label, want] of [['Farms', 'No farms yet'], ['Animals', 'No animals set up yet'], ['Crops', 'No crops set up yet'], ['Tasks', 'Nothing to do']]) { await bottom(label); await sees(want); is(await examples() === 1, `Expected one example on ${label}`); seen += await realText(); await fits(label); await shot(`phone-empty-${label.toLowerCase()}`); }
   await bottom('Home'); await tap('Alerts', '.tiles'); await sees('All clear'); await bottom('Home'); await tap('More', '.tiles'); await sees('Not available yet'); await shot('phone-more'); await tap('Inventory'); await sees('available yet'); seen += await text();
   is(!INVENTED.test(seen), `Invented details: ${seen.match(INVENTED)}`);
 });
@@ -119,6 +119,25 @@ await step('desktop: empty dashboard has no invented figures', async () => {
   await b.size(...DESK); await bottom('Home').catch(() => {}); await side('Dashboard'); await sees('No jobs due today'); await sees('Nothing to chart yet'); await sees('Nothing recorded yet'); await fits('Dashboard'); await shot('desktop-empty-dashboard');
   for (const label of ['Farms', 'Livestock', 'Crops', 'Tasks & Jobs', 'People', 'Reports', 'Settings', 'Inventory', 'Equipment', 'Finances']) { await side(label); is(!INVENTED.test(await realText()), `Invented details on ${label}: ${(await realText()).match(INVENTED)}`); }
   await b.size(...PHONE);
+});
+await step('phone: animals, crops, people and jobs can be added with no farm, and turn orange until they have one', async () => {
+  // A second, throwaway business, so the checks below still start from nothing.
+  await signIn(ADMIN); await tap('New farm business'); await fill({ business: `Loose business ${stamp}`, name: 'Loose Owner', username: `loose-${stamp}` }); await b.run(() => document.querySelector('.modal form').requestSubmit());
+  const code = await readCode(); await codeForm({ username: `loose-${stamp}`, code, newPassword: 'loose-owner-1', again: 'loose-owner-1' }); await ready();
+  const orange = () => b.run(() => [...document.querySelectorAll('.page .dot.warn')].filter((x) => x.offsetParent).length), badge = () => b.run(() => { const x = [...document.querySelectorAll('.bell i')].find((e) => e.offsetParent); return `${x.className}:${x.innerText}`; });
+  await bottom('Home'); is(await badge() === 'ok:', `With nothing to do the bell should be green, saw ${await badge()}`); await tap('Alerts', '.tiles'); await sees('Okay for now'); await shot('phone-alerts-green');
+  await bottom('Animals'); await tap('Add an animal type'); await tap('Pigs', '.picks'); await submit(); await tap('Pigs', '.tiles'); await tap('Add Pig Record'); await sees('marked orange'); await shot('phone-no-farm-form'); await fill({ tag: 'L1', sex: 'FEMALE' }); await submit('no farm yet');
+  await tap('Record birth'); await fill({ motherId: 'L1', bornAlive: '4' }); await submit('no farm yet');
+  await bottom('Crops'); await tap('Add a crop'); await tap('Maize', '.picks'); await submit(); await tap('Add your first field'); await fill({ name: 'Loose field' }); await submit('no farm yet'); await tap('Add Planting'); await fill({ plantedOn: '2026-10-01', expectedHarvest: '2026-10-20' }); await submit();
+  await bottom('Crops'); is(await orange() > 0, 'The crop has no orange dot'); await shot('phone-no-farm-crops');
+  await bottom('Home'); await tap('More', '.tiles'); await tap('People', '.page'); await tap('Add a person'); await fill({ name: 'Loose Hand', username: `lhand-${stamp}`, password: 'loose-hand-1' }); await submit('no farm yet'); await fits('People with no farm');
+  await bottom('Tasks'); await tap('Add Task'); await fill({ title: 'Loose job', assigneeId: 'Loose Hand' }); await submit('no farm yet'); await sees('No farm yet');
+  await bottom('Animals'); is(await orange() > 0, 'The animal type has no orange dot'); await tap('Pigs', '.tiles'); await sees('5'); await tap('Herd'); await sees('No farm yet'); await shot('phone-no-farm-herd'); await fits('Herd with no farm');
+  await bottom('Home'); is(await badge() === 'warn:5', `Expected an orange bell with 5 (animal, field, job, person, late harvest), saw ${await badge()}`); await tap('Alerts', '.tiles'); await sees('L1 has no farm'); await sees('Loose Hand has no farm'); await sees('past its harvest date'); await fits('Alerts'); await shot('phone-alerts-orange');
+  await tap('Choose a farm for L1'); await sees('haven’t added a farm'); await tap('Add a farm', '.confirm'); await fill({ name: 'Loose farm' }); await submit(); await tap('Choose a farm for L1'); await shot('phone-choose-farm'); await tap('Loose farm', '.confirm'); await sees('L1 is now on Loose farm');
+  await b.until('L1 to leave the alerts', () => !document.body.innerText.includes('L1 has no farm')); await tap('Put all 3'); await tap('Loose farm', '.confirm'); await sees('3 records are now on'); await b.until('no-farm alerts to go', () => !document.body.innerText.includes('has no farm'));
+  is((await get('/litters')).every((l) => l.farmId), 'The birth did not follow its mother'); await bottom('Animals'); is(await orange() === 0, 'Orange dots should have gone'); await b.run(() => fetch('/api/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('farm_token')}` }, body: JSON.stringify({ title: 'Urgent job', priority: 'URGENT', dueAt: '2026-12-01T08:00:00.000Z' }) }));
+  await tap('Refresh'); await bottom('Home'); await b.until('a red bell', () => [...document.querySelectorAll('.bell i.bad')].some((x) => x.offsetParent)); await tap('Alerts', '.tiles'); await sees('Critical'); await sees('Urgent job'); await shot('phone-alerts-red'); await b.size(...DESK); await b.sleep(400); await shot('desktop-alerts'); await fits('Desktop alerts'); await b.size(...PHONE); await signIn(OWNER);
 });
 await step('phone: guided setup adds a farm, animals, crops and a person', async () => {
   await bottom('Home'); await tap('Add', '.setup li.next');

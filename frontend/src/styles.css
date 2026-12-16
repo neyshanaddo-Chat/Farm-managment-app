@@ -138,3 +138,9 @@ h1,h2,p,dl,dd,figure,ol,ul{margin:0;padding:0}ol,ul{list-style:none}small{font-s
 .example{margin-top:14px;padding:12px 16px 14px;border:2px dashed #b9c9be;border-radius:18px;background:#f7faf8}.example header{display:flex;align-items:center;justify-content:space-between}.example-body{display:flex;align-items:center;gap:12px;padding:4px 0 10px;opacity:.75}.example-body b{display:block;font-size:17px}.example-body small{display:block}.example+.primary.add{margin-top:14px}
 /* Password codes */
 .code{padding:18px 8px;border-radius:16px;background:var(--pale);color:var(--forest);font:800 34px/1.1 ui-monospace,Consolas,monospace;letter-spacing:.06em;text-align:center;user-select:all}.link.reset{display:inline-flex;align-items:center;gap:6px;padding-left:0;font-size:15px}.gate-card form>.link{justify-self:center}
+/* Priority colours: red critical, orange needs attention, green okay for now */
+.dot{display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;vertical-align:baseline;background:#2E9564}.dot.warn{background:#E07B00}.dot.bad{background:#C83E3E}.dot.corner{position:absolute;top:10px;right:10px;width:16px;height:16px;border:2px solid #fff}
+.flag{display:inline-flex;align-items:center;gap:6px;color:#8a4b00;font-weight:600}.card small .flag{font-size:inherit}
+.bell i.warn,.badge.warn{background:#B96B12}.bell i.bad,.badge.bad{background:#C83E3E}.bell i.ok{background:#2E9564;min-width:0;width:12px;height:12px;padding:0}
+.alerts{border-left:6px solid #2E9564}.alerts.warn{border-left-color:#E07B00}.alerts.bad{border-left-color:#C83E3E}.alerts h3{font-size:16px;margin:10px 0 6px}.alerts h2 small{font-weight:600;color:var(--muted)}.alerts .job-card{margin-bottom:10px}.alerts .big{width:100%;margin-top:8px}
+.alerts .hint{margin:0 0 10px}

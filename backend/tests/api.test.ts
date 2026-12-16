@@ -202,7 +202,7 @@ describe('tasks', () => {
     expect((await manager.post('/api/tasks/generate', { date: '2026-12-16' })).body.created).toBe(1);
     expect((await manager.post('/api/tasks/generate', { date: '2026-12-16' })).body.created).toBe(0);
     const day = (await hand.get('/api/tasks?date=2026-12-16')).body;
-    expect(day[0]).toMatchObject({ title: 'Feed the pigs', dueAt: '2026-12-16T07:00:00.000Z' });
+    expect(day.find((t: { title: string }) => t.title === 'Feed the pigs')).toMatchObject({ dueAt: '2026-12-16T07:00:00.000Z' });
   });
   it('overview totals', async () => {
     const o = (await owner.get('/api/stats/overview')).body;

@@ -66,6 +66,10 @@ const signIn = async ([username, password]) => {
   await b.run(() => localStorage.clear()); await b.go(BASE); await b.until('the sign-in form', () => !!document.querySelector('[name=password]'));
   await fill({ username, password }); await b.run(() => document.querySelector('form').requestSubmit()); await ready();
 };
+// Password codes.
+let ownerCode = '';
+const readCode = async () => { await b.until('the code', () => /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(document.querySelector('.code')?.innerText.trim() ?? '')); return b.run(() => document.querySelector('.code').innerText.trim()); };
+const codeForm = async (values) => { await b.run(() => localStorage.clear()); await b.go(BASE); await tap('First time, or forgot'); await fill(values); await b.run(() => document.querySelector('form').requestSubmit()); await b.sleep(500); };
 const fits = async (where) => { const over = await b.run(() => document.documentElement.scrollWidth - innerWidth); is(over <= 1, `${where} is ${over}px wider than the screen`); };
 const bottom = (label) => tap(label, '.mobile-bottom'), side = (label) => tap(label, '.sidebar nav'), back = () => tap('Back', '.phone-head');
 const queue = () => b.run(() => JSON.parse(localStorage.getItem('farm_offline_queue') || '[]'));
@@ -95,7 +99,13 @@ await step('signed out: only a sign-in form, and a wrong password is refused', a
 // ---- a new, empty business, filled in by its owner ----
 await step('administrator starts an empty farm business', async () => {
   await signIn(ADMIN); await tap('New farm business');
-  await fill({ business: `Test business ${stamp}`, name: 'Test Owner', username: OWNER[0], password: OWNER[1] }); await submit(); await sees(`Test business ${stamp}`); await fits('Businesses');
+  await fill({ business: `Test business ${stamp}`, name: 'Test Owner', username: OWNER[0] }); is(!(await b.run(() => document.querySelector('.modal [name=password]'))), 'The administrator must not choose the password'); await b.run(() => document.querySelector('.modal form').requestSubmit());
+  ownerCode = await readCode(); await sees('You won’t see it'); await shot('phone-reset-code'); await tap('Done', '.modal'); await sees(`Test business ${stamp}`); await fits('Businesses'); await shot('phone-businesses');
+});
+await step('the owner chooses their own password with the code, which works once', async () => {
+  await codeForm({ username: OWNER[0], code: ownerCode, newPassword: OWNER[1], again: 'something-else' }); await shot('phone-use-code'); await sees('not the same'); await fits('Code form');
+  await codeForm({ username: OWNER[0], code: ownerCode, newPassword: OWNER[1], again: OWNER[1] }); await ready(); await sees('set up your farm');
+  await codeForm({ username: OWNER[0], code: ownerCode, newPassword: 'stolen-pass-1', again: 'stolen-pass-1' }); await sees('code is wrong');
 });
 await step('phone: the new owner sees honest empty pages and nothing invented', async () => {
   await signIn(OWNER); await sees('set up your farm');
@@ -242,7 +252,10 @@ await step('remove: one job, or a repeating job for good', async () => {
 });
 await step('remove: a person can no longer sign in, and farm hands see no remove buttons', async () => {
   await signIn(HAND); for (const t of ['Farms', 'Animals', 'Crops', 'Tasks']) { await bottom(t); is(!/Remove/.test(await text()), `Farm hand sees Remove on ${t}`); } await bottom('Farms'); await tap(`North ${stamp}`); is(!/Remove/.test(await text()), 'Farm hand can remove a farm');
-  await signIn(OWNER); await tap('More', '.tiles'); await tap('People', '.page'); await tap('Remove Test Hand'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.card b')].some((x) => x.innerText === 'Test Hand'))), 'Still listed');
+  await signIn(OWNER); await tap('More', '.tiles'); await tap('People', '.page'); await fits('People'); await shot('phone-people');
+  const buttons = await b.run(() => [...document.querySelectorAll('.card [aria-label^="Reset password"]')].length); is(buttons === 1, `The owner should be able to reset only the worker, saw ${buttons}`);
+  await tap('Reset password for Test Hand'); await sees('Their old password keeps working'); await tap('Make a code', '.modal'); const code = await readCode(); HAND[1] = 'worker-new-1';
+  await codeForm({ username: HAND[0], code, newPassword: HAND[1], again: HAND[1] }); await ready(); await sees('Test Hand'); await signIn(HAND); await signIn(OWNER); await tap('More', '.tiles'); await tap('People', '.page'); await tap('Remove Test Hand'); await removeIt(); is(!(await b.run(() => [...document.querySelectorAll('.card b')].some((x) => x.innerText === 'Test Hand'))), 'Still listed');
   await b.run(() => localStorage.clear()); await b.go(BASE); await b.until('the sign-in form', () => !!document.querySelector('[name=password]')); await fill({ username: HAND[0], password: HAND[1] }); await b.run(() => document.querySelector('form').requestSubmit()); await sees('Wrong username or password');
 });
 

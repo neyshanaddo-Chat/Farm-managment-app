@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { h, forbidden, notFound, badRequest } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import type { AuthUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { dateOnly, qStr } from '../util.js';
@@ -32,7 +32,7 @@ for (const [path, data] of [['', null], ['/archive', () => ({ archivedAt: new Da
 }
 
 // Fields (belong to a farm)
-const fieldBody = z.object({ farmId: z.string(), name: z.string().min(1), sizeHectares: z.number().positive().nullable().optional(), soil: z.string().nullable().optional() });
+const fieldBody = z.object({ farmId: z.string().nullable().optional(), name: z.string().min(1), sizeHectares: z.number().positive().nullable().optional(), soil: z.string().nullable().optional() });
 cropsRouter.get('/fields', h(async (req, res) => {
   res.json(await prisma.field.findMany({
     where: { ...(await farmScope(req.user, qStr(req.query.farmId))), ...(req.query.includeArchived ? {} : { archivedAt: null }) },
@@ -43,7 +43,7 @@ cropsRouter.post('/fields', h(async (req, res) => {
   manager(req.user);
   const b = fieldBody.extend({ clientId: z.string().optional() }).parse(req.body);
   if (b.clientId) { const dup = await prisma.field.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
-  await assertFarm(req.user, b.farmId);
+  await assertFarmOrNone(req.user, b.farmId);
   res.status(201).json(await prisma.field.create({ data: { ...b, organizationId: orgId(req.user) } }));
 }));
 cropsRouter.patch('/fields/:id', h(async (req, res) => {

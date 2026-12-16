@@ -211,6 +211,67 @@ describe('tasks', () => {
   });
 });
 
+describe('records with no farm yet', () => {
+  const list = async () => (await owner.get('/api/farms/unassigned')).body as { kind: string; id: string; name: string }[];
+  const made: Record<string, string> = {};
+  it('an owner can save every kind of record without a farm', async () => {
+    const before = (await owner.get(`/api/stats/species/${w.pigs.id}`)).body.total;
+    const save = async (key: string, path: string, body: object) => { const r = await owner.post(path, body); expect(r.status, path).toBe(201); expect(r.body.farmId ?? null).toBeNull(); made[key] = r.body.id; };
+    await save('sow', '/api/animals', { speciesId: w.pigs.id, tag: 'NF-1', sex: 'FEMALE' });
+    await save('birth', '/api/litters', { speciesId: w.pigs.id, motherId: made.sow, bornOn: '2026-12-01', bornAlive: 3, offspring: [{ tag: 'NF-2' }] });
+    await save('death', '/api/deaths', { litterId: made.birth, count: 1, diedOn: '2026-12-02' });
+    await save('loose', '/api/litters', { speciesId: w.pigs.id, bornOn: '2026-12-03', bornAlive: 2 });
+    await save('group', '/api/batches', { speciesId: w.chickens.id, name: 'NF birds', startCount: 5, arrivedOn: '2026-12-01' });
+    await save('field', '/api/crops/fields', { name: 'NF field' });
+    const person = await owner.post('/api/users', { name: 'New Hand', username: 'newhand', password: 'password123', role: 'FARM_HAND' });
+    expect(person.status).toBe(201); made.person = person.body.id;
+    await save('job', '/api/tasks', { title: 'NF job', repeat: 'DAILY', dueAt: '2026-01-01T07:00:00Z', assigneeId: made.person });
+    await owner.post('/api/tasks/generate', { date: '2026-12-20' });
+    expect((await owner.get(`/api/stats/species/${w.pigs.id}`)).body.total).toBe(before + 1 + 1 + 1 + 2);
+    expect((await list()).map((x) => x.kind).sort()).toEqual(['animal', 'animal', 'batch', 'field', 'litter', 'person', 'task']);
+  });
+  it('managers, farm hands and other businesses cannot see them or save without a farm', async () => {
+    expect((await manager.get('/api/animals')).body.items.some((a: { tag: string }) => a.tag.startsWith('NF'))).toBe(false);
+    expect((await manager.get(`/api/animals/${made.sow}`)).status).toBe(404);
+    expect((await manager.post('/api/animals', { speciesId: w.pigs.id, tag: 'NF-9' })).status).toBe(400);
+    expect((await manager.patch(`/api/animals/${made.sow}`, { farmId: w.ash.id })).status).toBe(404);
+    expect((await hand.post('/api/litters', { speciesId: w.pigs.id, bornOn: '2026-12-01', bornAlive: 1 })).status).toBe(400);
+    expect((await manager.get('/api/farms/unassigned')).body).toEqual([]);
+    expect((await outsider.get('/api/farms/unassigned')).body).toEqual([]);
+    expect((await manager.get('/api/tasks?date=2026-12-20')).body.some((t: { title: string }) => t.title === 'NF job')).toBe(false);
+  });
+  it('a job with no farm still reaches the person it was given to', async () => {
+    const worker = as(await login('newhand'));
+    const jobs = (await worker.get('/api/tasks?date=2026-12-20')).body;
+    expect(jobs.map((t: { title: string }) => t.title)).toEqual(['NF job']);
+    expect((await worker.post(`/api/tasks/${jobs[0].id}/status`, { status: 'STARTED' })).status).toBe(200);
+  });
+  it('a birth is listed by itself once its mother has died', async () => {
+    const sow = (await owner.post('/api/animals', { speciesId: w.pigs.id, tag: 'NF-D', sex: 'FEMALE' })).body.id;
+    const birth = (await owner.post('/api/litters', { speciesId: w.pigs.id, motherId: sow, bornOn: '2026-12-04', bornAlive: 1 })).body.id;
+    expect((await list()).some((x) => x.id === birth)).toBe(false);
+    await owner.post('/api/deaths', { animalId: sow, diedOn: '2026-12-05' });
+    expect((await list()).some((x) => x.id === birth)).toBe(true);
+    expect((await list()).some((x) => x.id === sow)).toBe(false);
+    await owner.post(`/api/farms/${w.eas.id}/assign`, { items: [{ kind: 'animal', id: sow }] }); // the birth and the death follow
+    expect((await list()).some((x) => x.id === birth)).toBe(false);
+  });
+  it('only the owner can put them on a farm, and what belongs with them follows', async () => {
+    const items = (await list()).map(({ kind, id }) => ({ kind, id }));
+    expect((await manager.post(`/api/farms/${w.ash.id}/assign`, { items })).status).toBe(403);
+    expect((await outsider.post(`/api/farms/${w.ash.id}/assign`, { items })).status).toBe(404);
+    expect((await owner.post(`/api/farms/${w.eas.id}/assign`, { items: items.filter((x) => x.kind === 'task') })).status).toBe(400); // the worker is not on that farm
+    expect((await owner.post(`/api/farms/${w.eas.id}/assign`, { items })).status).toBe(200);
+    expect(await list()).toEqual([]);
+    const { prisma } = await import('../src/db.js');
+    for (const n of [await prisma.animal.count({ where: { farmId: null } }), await prisma.litter.count({ where: { farmId: null } }), await prisma.deathRecord.count({ where: { farmId: null } }), await prisma.task.count({ where: { farmId: null } })]) expect(n).toBe(0);
+    expect((await as(await login('newhand')).get('/api/farms')).body.map((f: { id: string }) => f.id)).toEqual([w.eas.id]);
+    // A record already on a farm is not moved.
+    await owner.post(`/api/farms/${w.ash.id}/assign`, { items: [{ kind: 'animal', id: made.sow }] });
+    expect((await owner.get(`/api/animals/${made.sow}`)).body.farmId).toBe(w.eas.id);
+  });
+});
+
 describe('password reset codes', () => {
   const use = async (username: string, code: string, newPassword: string) => {
     const { app } = await import('./helpers.js');

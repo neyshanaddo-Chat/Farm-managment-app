@@ -110,5 +110,13 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 | GET | `/stats/species/:speciesId` | `?farmId&from&to` (default: this month) returns `{ total, births, deaths, litters, openBatches, ... }` for "Pigs at Ashanti Farm" or "All Pigs" |
 | GET | `/stats/deaths-by-parent` | `?speciesId&farmId&months=12` (speciesId optional; leave it out for all species) returns `{ averageDeathRate, parents: [{ species, parent, role, litters, bornAlive, died, deathRate, aboveAverage }] }`, worst first |
 
+## Records with no farm yet
+Owners may save animals, batches, births, fields and jobs without `farmId`, and people with no farms. Only owners see those records (a job is also seen by the person it was given to), and managers and farm hands must choose a farm.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/farms/unassigned` | | `[{ kind, id, name, type? }]`, kind is `animal`, `batch`, `litter`, `field`, `task` or `person`. Empty for anyone but an owner. |
+| POST | `/farms/:id/assign` | `{ items: [{ kind, id }] }` | Owner. Puts them on the farm, with an animal's births, young and deaths, and a repeating job's copies. Records already on a farm are left alone. |
+
 ## Platform admin (system administrator only)
 `GET /admin/organizations` (each with its owners in `users`), `POST /admin/organizations { name, owner: { name, username, password } }`, `POST /admin/organizations/:id/enter`

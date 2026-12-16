@@ -3,13 +3,18 @@ import { z } from 'zod';
 import type { Prisma, TaskStatus } from '@prisma/client';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
-import { assertFarm, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
+import { assertFarmOrNone, visibleFarmIds, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import type { AuthUser } from '../auth.js';
 import { audit } from '../audit.js';
 import { qStr } from '../util.js';
 
 export const tasksRouter = Router();
 const canManage = (u: AuthUser) => isOwnerLevel(u) || u.role === 'MANAGER' || u.canManageTasks;
+/** Jobs this person may see: their farms', plus any given to them that has no farm yet. */
+async function taskScope(u: AuthUser, farmId?: string): Promise<Prisma.TaskWhereInput> {
+  const ids = farmId ? null : await visibleFarmIds(u);
+  return ids ? { organizationId: orgId(u), OR: [{ farmId: { in: ids } }, { farmId: null, assigneeId: u.id }] } : farmScope(u, farmId);
+}
 const person = { select: { id: true, name: true } } as const;
 
 /** Which status changes each kind of person may make. Workers move their own jobs; managers approve. */
@@ -24,7 +29,8 @@ const dayRange = (d: string) => { const s = new Date(d + 'T00:00:00.000Z'); cons
 
 async function loadTask(u: AuthUser, id: string) {
   const t = await prisma.task.findUnique({ where: { id } });
-  await assertRecordFarm(u, t, 'Task');
+  // A job with no farm yet is still seen by the person it was given to.
+  if (!(t && !t.farmId && t.assigneeId === u.id && t.organizationId === orgId(u))) await assertRecordFarm(u, t, 'Task');
   if (u.role === 'FARM_HAND' && !u.canManageTasks && t!.assigneeId !== u.id) throw forbidden('That job is not yours');
   return t!;
 }
@@ -33,7 +39,7 @@ tasksRouter.get('/', h(async (req, res) => {
   const u = req.user;
   const date = qStr(req.query.date);
   const where: Prisma.TaskWhereInput = {
-    ...(await farmScope(u, qStr(req.query.farmId))),
+    ...(await taskScope(u, qStr(req.query.farmId))),
     ...(u.role === 'FARM_HAND' && !u.canManageTasks ? { assigneeId: u.id } : qStr(req.query.assigneeId) ? { assigneeId: qStr(req.query.assigneeId) } : {}),
     ...(qStr(req.query.status) ? { status: qStr(req.query.status) as TaskStatus } : {}),
     ...(date ? { dueAt: dayRange(date) } : {}),
@@ -53,18 +59,18 @@ tasksRouter.get('/:id', h(async (req, res) => {
 }));
 
 const taskBody = z.object({
-  farmId: z.string(), title: z.string().min(1), description: z.string().nullable().optional(), location: z.string().nullable().optional(),
+  farmId: z.string().nullable().optional(), title: z.string().min(1), description: z.string().nullable().optional(), location: z.string().nullable().optional(),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).default('NORMAL'), needsApproval: z.boolean().default(false),
   assigneeId: z.string().nullable().optional(), dueAt: z.coerce.date().nullable().optional(),
   repeat: z.string().regex(/^(DAILY|WEEKLY:(MON|TUE|WED|THU|FRI|SAT|SUN)(,(MON|TUE|WED|THU|FRI|SAT|SUN))*)$/).nullable().optional(),
   parentId: z.string().nullable().optional(), clientId: z.string().optional(),
 });
 
-async function checkAssignee(u: AuthUser, farmId: string, assigneeId?: string | null) {
+export async function checkAssignee(u: AuthUser, farmId?: string | null, assigneeId?: string | null) {
   if (!assigneeId) return;
   const a = await prisma.user.findFirst({ where: { id: assigneeId, organizationId: orgId(u), archivedAt: null }, include: { farmAccess: true } });
   if (!a) throw badRequest('Unknown worker');
-  if (a.role !== 'OWNER' && !a.farmAccess.some((f) => f.farmId === farmId)) throw badRequest('That worker is not on this farm');
+  if (farmId && a.role !== 'OWNER' && !a.farmAccess.some((f) => f.farmId === farmId)) throw badRequest('That worker is not on this farm');
 }
 
 tasksRouter.post('/', h(async (req, res) => {
@@ -72,10 +78,10 @@ tasksRouter.post('/', h(async (req, res) => {
   if (!canManage(u)) throw forbidden('You cannot create jobs');
   const b = taskBody.parse(req.body);
   if (b.clientId) { const dup = await prisma.task.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(u)) return res.json(dup); }
-  await assertFarm(u, b.farmId);
+  await assertFarmOrNone(u, b.farmId);
   if (b.parentId) {
     const p = await loadTask(u, b.parentId);
-    if (p.farmId !== b.farmId) throw badRequest('A sub-job must be on the same farm');
+    if (p.farmId !== (b.farmId ?? null)) throw badRequest('A sub-job must be on the same farm');
   }
   await checkAssignee(u, b.farmId, b.assigneeId);
   const t = await prisma.task.create({ data: { ...b, organizationId: orgId(u), createdById: u.id, events: { create: { userId: u.id, toStatus: 'ASSIGNED', happenedAt: new Date() } } } });

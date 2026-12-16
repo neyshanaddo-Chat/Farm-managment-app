@@ -161,8 +161,8 @@ model Animal {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   speciesId      String
   species        Species      @relation(fields: [speciesId], references: [id])
   tag            String // ear tag / ID painted on the animal
@@ -200,8 +200,8 @@ model Litter {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   speciesId      String
   species        Species      @relation(fields: [speciesId], references: [id])
   motherId       String?
@@ -229,8 +229,8 @@ model DeathRecord {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   speciesId      String
   species        Species      @relation(fields: [speciesId], references: [id])
   animalId       String?
@@ -256,8 +256,8 @@ model Batch {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   speciesId      String
   species        Species      @relation(fields: [speciesId], references: [id])
   name           String // "Broilers Dec 2026"
@@ -290,8 +290,8 @@ model Field {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   name           String
   clientId       String?      @unique // set by an offline phone so a retried upload is not saved twice
   sizeHectares   Decimal?     @db.Decimal(10, 2)
@@ -328,8 +328,8 @@ model Task {
   id             String       @id @default(cuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
-  farmId         String
-  farm           Farm         @relation(fields: [farmId], references: [id])
+  farmId         String? // null until someone says which farm it belongs to; only owners see those
+  farm           Farm?        @relation(fields: [farmId], references: [id], onDelete: Restrict)
   parentId       String? // delegated subtasks point at their parent
   parent         Task?        @relation("Subtasks", fields: [parentId], references: [id])
   subtasks       Task[]       @relation("Subtasks")

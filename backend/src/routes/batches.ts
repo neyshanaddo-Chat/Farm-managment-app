@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
 import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
-import { dateOnly, qStr } from '../util.js';
+import { createOnce, dateOnly, qStr } from '../util.js';
 
 export const batchesRouter = Router();
 
@@ -22,7 +22,7 @@ batchesRouter.post('/', h(async (req, res) => {
   if (b.clientId) { const dup = await prisma.batch.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(u)) return res.json(dup); }
   await assertFarmOrNone(u, b.farmId);
   if (!(await prisma.species.findFirst({ where: { id: b.speciesId, organizationId: orgId(u) } }))) throw badRequest('Unknown animal type');
-  res.status(201).json(await prisma.batch.create({ data: { ...b, organizationId: orgId(u) } }));
+  res.status(201).json(await createOnce(orgId(u), b.clientId, () => prisma.batch.create({ data: { ...b, organizationId: orgId(u) } }), () => prisma.batch.findUnique({ where: { clientId: b.clientId } })));
 }));
 
 batchesRouter.post('/:id/close', h(async (req, res) => {

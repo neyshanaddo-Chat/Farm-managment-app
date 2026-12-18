@@ -10,6 +10,9 @@ import { audit } from '../audit.js';
 export const authRouter = Router();
 const limiter = () => rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const loginLimiter = limiter(), resetLimiter = limiter();
+// Compared against when the username does not exist, so a wrong username takes as long as a wrong password
+// and the answer time does not reveal which usernames exist.
+const NO_USER_HASH = bcrypt.hashSync('no-such-user', 10);
 
 export const publicUser = (u: { id: string; name: string; username: string; role: string; organizationId: string | null; phone?: string | null; email?: string | null; canRecordBirths: boolean; canRecordDeaths: boolean; canEditAnimals: boolean; canManageTasks: boolean; archivedAt?: Date | null }) => ({
   id: u.id, name: u.name, username: u.username, role: u.role, organizationId: u.organizationId, phone: u.phone ?? null, email: u.email ?? null,
@@ -20,7 +23,8 @@ export const publicUser = (u: { id: string; name: string; username: string; role
 authRouter.post('/login', loginLimiter, h(async (req, res) => {
   const { username, password } = z.object({ username: z.string().min(1), password: z.string().min(1) }).parse(req.body);
   const user = await prisma.user.findUnique({ where: { username: username.toLowerCase() } });
-  if (!user || user.archivedAt || !(await bcrypt.compare(password, user.passwordHash))) throw new HttpError(401, 'Wrong username or password');
+  const ok = await bcrypt.compare(password, user?.passwordHash ?? NO_USER_HASH);
+  if (!user || user.archivedAt || !ok) throw new HttpError(401, 'Wrong username or password');
   res.json({ token: signToken(user.id), user: publicUser(user) });
 }));
 

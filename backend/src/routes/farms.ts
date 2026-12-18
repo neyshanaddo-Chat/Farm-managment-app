@@ -5,6 +5,7 @@ import { h, badRequest, forbidden } from '../errors.js';
 import { assertFarm, isOwnerLevel, orgId, visibleFarmIds } from '../access.js';
 import { audit } from '../audit.js';
 import { checkAssignee } from './tasks.js';
+import { createOnce } from '../util.js';
 
 export const farmsRouter = Router();
 const farmBody = z.object({ name: z.string().min(1), location: z.string().nullable().optional(), latitude: z.number().nullable().optional(), longitude: z.number().nullable().optional(), notes: z.string().nullable().optional() });
@@ -52,7 +53,7 @@ farmsRouter.post('/', h(async (req, res) => {
   ownerOnly(req.user);
   const b = farmBody.extend({ clientId: z.string().optional() }).parse(req.body);
   if (b.clientId) { const dup = await prisma.farm.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
-  const farm = await prisma.farm.create({ data: { ...b, organizationId: orgId(req.user) } });
+  const farm = await createOnce(orgId(req.user), b.clientId, () => prisma.farm.create({ data: { ...b, organizationId: orgId(req.user) } }), () => prisma.farm.findUnique({ where: { clientId: b.clientId } }));
   await audit(req.user, 'farm.create', 'Farm', farm.id);
   res.status(201).json(farm);
 }));

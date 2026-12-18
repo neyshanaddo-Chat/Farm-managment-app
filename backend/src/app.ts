@@ -1,6 +1,8 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import compression from 'compression';
+import { prisma } from './db.js';
 import { env } from './env.js';
 import { requireAuth } from './auth.js';
 import { errorHandler } from './errors.js';
@@ -22,9 +24,14 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(cors({ origin: env.corsOrigins.length ? env.corsOrigins : false }));
+  // Lists of animals and jobs shrink several times over when compressed, which matters on rural mobile data.
+  app.use(compression());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (_req, res) => { res.json({ ok: true }); });
+  // Also checks the database, so a health check notices when the API is up but cannot reach its data.
+  app.get('/api/health', async (_req, res) => {
+    try { await prisma.$queryRaw`SELECT 1`; res.json({ ok: true }); } catch { res.status(503).json({ ok: false, error: 'Database unavailable' }); }
+  });
   app.use('/api/auth', authRouter);
   app.use('/api', requireAuth);
   app.use('/api/admin', adminRouter);

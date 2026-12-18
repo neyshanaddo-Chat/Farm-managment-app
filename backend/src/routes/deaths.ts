@@ -5,20 +5,20 @@ import { prisma } from '../db.js';
 import { h, forbidden, badRequest } from '../errors.js';
 import { assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import { audit } from '../audit.js';
-import { dateOnly, qStr } from '../util.js';
+import { dateOnly, qDate, qInt, qStr } from '../util.js';
 
 export const deathsRouter = Router();
 
 deathsRouter.get('/', h(async (req, res) => {
-  const from = qStr(req.query.from), to = qStr(req.query.to);
+  const from = qDate(req.query.from, 'from'), to = qDate(req.query.to, 'to');
   const where: Prisma.DeathRecordWhereInput = {
     ...(await farmScope(req.user, qStr(req.query.farmId))),
     ...(qStr(req.query.speciesId) ? { speciesId: qStr(req.query.speciesId) } : {}),
     ...(qStr(req.query.litterId) ? { litterId: qStr(req.query.litterId) } : {}),
-    ...(from || to ? { diedOn: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}),
+    ...(from || to ? { diedOn: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
   };
   res.json(await prisma.deathRecord.findMany({
-    where, orderBy: { diedOn: 'desc' }, take: Math.min(Number(req.query.limit ?? 100), 500),
+    where, orderBy: { diedOn: 'desc' }, take: qInt(req.query.limit, 100, 1, 500),
     include: { animal: { select: { id: true, tag: true, name: true } }, litter: { select: { id: true, bornOn: true, motherId: true, fatherId: true } }, batch: { select: { id: true, name: true } } },
   }));
 }));
@@ -53,13 +53,32 @@ deathsRouter.post('/', h(async (req, res) => {
     farmId = l!.farmId; speciesId = l!.speciesId;
   }
   // The record it came from was checked above, so the death simply follows it, farm or no farm.
-  const rec = await prisma.$transaction(async (tx) => {
-    if (b.animalId) await tx.animal.update({ where: { id: b.animalId }, data: { status: 'DEAD' } });
-    return tx.deathRecord.create({ data: {
-      organizationId: orgId(u), farmId, speciesId, animalId: b.animalId ?? null, litterId, batchId: b.batchId ?? null,
-      count, diedOn: b.diedOn, cause: b.cause, notes: b.notes, clientId: b.clientId, recordedById: u.id,
-    } });
-  });
+  // The checks are made again inside the transaction, with the parent row locked, so two phones syncing at the
+  // same moment cannot both record the same animal's death or take a batch below zero.
+  let rec;
+  try {
+    rec = await prisma.$transaction(async (tx) => {
+      if (b.animalId) {
+        const marked = await tx.animal.updateMany({ where: { id: b.animalId, status: { not: 'DEAD' } }, data: { status: 'DEAD' } });
+        if (!marked.count) throw badRequest('That animal is already recorded as dead');
+      } else {
+        if (b.batchId) await tx.$queryRaw`SELECT id FROM Batch WHERE id = ${b.batchId} FOR UPDATE`;
+        else await tx.$queryRaw`SELECT id FROM Litter WHERE id = ${litterId} FOR UPDATE`;
+        const start = b.batchId ? (await tx.batch.findUniqueOrThrow({ where: { id: b.batchId } })).startCount : (await tx.litter.findUniqueOrThrow({ where: { id: litterId! } })).bornAlive;
+        const died = (await tx.deathRecord.aggregate({ where: b.batchId ? { batchId: b.batchId } : { litterId: litterId! }, _sum: { count: true } }))._sum.count ?? 0;
+        if (count > start - died) throw badRequest(b.batchId ? `Only ${start - died} left in that batch` : `Only ${start - died} still alive from that birth`);
+      }
+      return tx.deathRecord.create({ data: {
+        organizationId: orgId(u), farmId, speciesId, animalId: b.animalId ?? null, litterId, batchId: b.batchId ?? null,
+        count, diedOn: b.diedOn, cause: b.cause, notes: b.notes, clientId: b.clientId, recordedById: u.id,
+      } });
+    });
+  } catch (e) {
+    // Two retries of the same offline upload raced: the first one saved it, so this one is not an error.
+    const dup = b.clientId ? await prisma.deathRecord.findUnique({ where: { clientId: b.clientId } }) : null;
+    if (dup && dup.organizationId === orgId(u)) return res.status(200).json(dup);
+    throw e;
+  }
   await audit(u, 'death.create', 'DeathRecord', rec.id);
   res.status(201).json(rec);
 }));

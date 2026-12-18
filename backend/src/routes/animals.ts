@@ -6,7 +6,7 @@ import { h, forbidden, badRequest, notFound } from '../errors.js';
 import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import type { AuthUser } from '../auth.js';
 import { audit } from '../audit.js';
-import { dateOnly, optionalId, qStr } from '../util.js';
+import { createOnce, dateOnly, optionalId, qInt, qStr } from '../util.js';
 
 export const animalsRouter = Router();
 
@@ -48,8 +48,8 @@ animalsRouter.get('/', h(async (req, res) => {
     ...(search ? { OR: [{ tag: { contains: search } }, { name: { contains: search } }] } : {}),
     ...(req.query.includeArchived ? {} : { archivedAt: null }),
   };
-  const take = Math.min(Number(req.query.limit ?? 200), 500);
-  const skip = Number(req.query.offset ?? 0);
+  const take = qInt(req.query.limit, 200, 1, 500);
+  const skip = qInt(req.query.offset, 0, 0, 1_000_000);
   const [items, total] = await Promise.all([
     prisma.animal.findMany({ where, take, skip, orderBy: [{ tag: 'asc' }], include: { mother: brief, father: brief, species: { select: { id: true, name: true } }, farm: { select: { id: true, name: true } } } }),
     prisma.animal.count({ where }),
@@ -85,7 +85,7 @@ animalsRouter.post('/', h(async (req, res) => {
   const sp = await prisma.species.findFirst({ where: { id: b.speciesId, organizationId: orgId(req.user) } });
   if (!sp) throw badRequest('Unknown animal type');
   await checkParents(req.user, b.speciesId, b.motherId, b.fatherId);
-  const a = await prisma.animal.create({ data: { ...b, organizationId: orgId(req.user) } });
+  const a = await createOnce(orgId(req.user), b.clientId, () => prisma.animal.create({ data: { ...b, organizationId: orgId(req.user) } }), () => prisma.animal.findUnique({ where: { clientId: b.clientId } }));
   await audit(req.user, 'animal.create', 'Animal', a.id);
   res.status(201).json(a);
 }));

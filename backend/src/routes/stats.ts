@@ -4,7 +4,7 @@ import { prisma } from '../db.js';
 import { h, notFound } from '../errors.js';
 import { farmScope, orgId, visibleFarmIds } from '../access.js';
 import type { AuthUser } from '../auth.js';
-import { qStr } from '../util.js';
+import { qDate, qStr } from '../util.js';
 
 export const statsRouter = Router();
 
@@ -15,18 +15,27 @@ type Scope = Awaited<ReturnType<typeof farmScope>>;
  * (born alive, minus those later tagged from that birth, minus untagged deaths), and open batches.
  */
 export async function population(scope: Scope, speciesId: string) {
+  return (await populations(scope, [speciesId])).get(speciesId)!;
+}
+
+/** The same counts for many animal types at once: three queries in all, however many types there are. */
+export async function populations(scope: Scope, speciesIds: string[]) {
+  const speciesId = { in: speciesIds };
   const [tagged, litters, batches] = await Promise.all([
-    prisma.animal.count({ where: { ...scope, speciesId, status: 'ALIVE', archivedAt: null } }),
-    prisma.litter.findMany({ where: { ...scope, speciesId }, select: { bornAlive: true, _count: { select: { offspring: true } }, deaths: { where: { animalId: null }, select: { count: true } } } }),
-    prisma.batch.findMany({ where: { ...scope, speciesId, closedAt: null }, select: { startCount: true, deaths: { select: { count: true } } } }),
+    prisma.animal.groupBy({ by: ['speciesId'], where: { ...scope, speciesId, status: 'ALIVE', archivedAt: null }, _count: true }),
+    prisma.litter.findMany({ where: { ...scope, speciesId }, select: { speciesId: true, bornAlive: true, _count: { select: { offspring: true } }, deaths: { where: { animalId: null }, select: { count: true } } } }),
+    prisma.batch.findMany({ where: { ...scope, speciesId, closedAt: null }, select: { speciesId: true, startCount: true, deaths: { select: { count: true } } } }),
   ]);
-  const untagged = litters.reduce((n, l) => n + Math.max(0, l.bornAlive - l._count.offspring - l.deaths.reduce((m, d) => m + d.count, 0)), 0);
-  const inBatches = batches.reduce((n, b) => n + b.startCount - b.deaths.reduce((m, d) => m + d.count, 0), 0);
-  return { total: tagged + untagged + inBatches, tagged, untaggedYoung: untagged, inBatches, openBatches: batches.length };
+  const out = new Map(speciesIds.map((id) => [id, { total: 0, tagged: 0, untaggedYoung: 0, inBatches: 0, openBatches: 0 }]));
+  for (const t of tagged) out.get(t.speciesId)!.tagged = t._count;
+  for (const l of litters) out.get(l.speciesId)!.untaggedYoung += Math.max(0, l.bornAlive - l._count.offspring - l.deaths.reduce((m, d) => m + d.count, 0));
+  for (const b of batches) { const p = out.get(b.speciesId)!; p.inBatches += b.startCount - b.deaths.reduce((m, d) => m + d.count, 0); p.openBatches++; }
+  for (const p of out.values()) p.total = p.tagged + p.untaggedYoung + p.inBatches;
+  return out;
 }
 
 const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)); };
-const range = (q: Record<string, unknown>) => ({ gte: qStr(q.from) ? new Date(qStr(q.from)!) : monthStart(), ...(qStr(q.to) ? { lte: new Date(qStr(q.to)!) } : {}) });
+const range = (q: Record<string, unknown>) => { const to = qDate(q.to, 'to'); return { gte: qDate(q.from, 'from') ?? monthStart(), ...(to ? { lte: to } : {}) }; };
 
 statsRouter.get('/overview', h(async (req, res) => {
   const u: AuthUser = req.user;
@@ -40,7 +49,8 @@ statsRouter.get('/overview', h(async (req, res) => {
     prisma.task.count({ where: { ...scope, repeat: null, dueAt: { lt: now }, status: { in: ['ASSIGNED', 'STARTED', 'PAUSED', 'REJECTED'] } } }),
     prisma.species.findMany({ where: { organizationId: orgId(u), archivedAt: null }, orderBy: { name: 'asc' } }),
   ]);
-  const livestock = await Promise.all(species.map(async (s) => ({ speciesId: s.id, name: s.name, ...(await population(scope, s.id)) })));
+  const pops = await populations(scope, species.map((s) => s.id));
+  const livestock = species.map((s) => ({ speciesId: s.id, name: s.name, ...pops.get(s.id)! }));
   const byStatus = Object.fromEntries(todays.map((t) => [t.status, t._count]));
   const total = todays.reduce((n, t) => n + t._count, 0);
   const done = (byStatus.COMPLETED ?? 0) + (byStatus.APPROVED ?? 0) + (byStatus.SUBMITTED_FOR_APPROVAL ?? 0);

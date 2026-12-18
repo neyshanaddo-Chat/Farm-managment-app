@@ -27,7 +27,7 @@ Production build: `npm run build`.
 - Phone and desktop are different on purpose: large illustrated tiles on the phone, a management workspace with a sidebar from 900px.
 - The server decides who may do what. The app only hides buttons a person cannot use.
 - Without signal, farms, animals, births, deaths, groups, fields, plantings, jobs and job steps are kept on the device and sent later with a `clientId`, so nothing is saved twice. New people are never kept, because that would store a password.
-- `public/pitchfork-icon.svg` is the logo and app icon. Do not redraw it.
+- `public/icon-512.png` is the one logo and app icon, used everywhere (home screen, tab, in-app logo). Do not redraw it or add other icon files.
 
 ## Not available yet (no backend)
 

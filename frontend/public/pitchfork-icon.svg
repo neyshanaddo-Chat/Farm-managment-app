@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Farm Manager pitchfork icon">
-  <rect width="512" height="512" rx="112" fill="#176B45"/>
-  <g fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 430V205" stroke-width="30"/>
-    <path d="M256 205V92" stroke-width="30"/>
-    <path d="M170 92V205Q170 232 197 232H315Q342 232 342 205V92" stroke-width="30"/>
-    <path d="M170 92V48M256 92V48M342 92V48" stroke-width="30"/>
-  </g>
-</svg>

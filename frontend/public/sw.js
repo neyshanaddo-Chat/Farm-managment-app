@@ -2,7 +2,7 @@
 // fresh when online and served from the saved copy when offline. API calls are never cached.
 const CACHE = 'farm-app-v4';
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/pitchfork-icon.svg'])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon-512.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {

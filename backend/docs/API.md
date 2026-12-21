@@ -2,7 +2,7 @@
 
 Base URL: `/api`. JSON in and out. Every route except `/api/health` and `/api/auth/login` needs `Authorization: Bearer <token>`.
 
-Errors come back as `{ "error": "Plain English message" }` with status 400 (bad input, plus `issues`), 401 (sign in), 403 (no access), 404 (not found or another business's record) or 409 (already exists, such as a duplicate tag).
+Errors come back as `{ "error": "Plain English message" }` with status 400 (bad input, plus `issues`), 401 (sign in), 403 (no access), 404 (not found or another business's record) or 409 (already exists, such as a duplicate tag, or a job someone else changed a moment ago: refresh and try again). `/api/health` returns 503 when the database cannot be reached.
 
 Dates such as `bornOn` are `YYYY-MM-DD`. Times such as `dueAt` and `happenedAt` are ISO 8601 in UTC.
 
@@ -90,11 +90,11 @@ The server checks that a mother isn't male, a father isn't female, both are the 
 ## Jobs (tasks)
 | Method | Path | Body / query |
 |---|---|---|
-| GET | `/tasks` | `?farmId&date=YYYY-MM-DD&assigneeId&status&topLevel=1&templates=1` A farm hand only gets their own jobs. Parent jobs have `progress { total, done }`. |
+| GET | `/tasks` | `?farmId&date=YYYY-MM-DD&assigneeId&status&topLevel=1&templates=1` A farm hand only gets their own jobs. Without `date` or `status`, the list (at most 500) holds every job still to do, then the most recent finished ones. Parent jobs have `progress { total, done }`. |
 | GET | `/tasks/:id` | With `subtasks` and `events` (the full history: who, what and when) |
 | POST | `/tasks` | `{ farmId, title, description?, location?, priority?, needsApproval?, assigneeId?, dueAt?, repeat?, parentId?, clientId? }` |
 | PATCH | `/tasks/:id` | same, plus `reason` when reassigning |
-| POST | `/tasks/:id/status` | `{ status, note?, happenedAt?, clientId? }` |
+| POST | `/tasks/:id/status` | `{ status, note?, happenedAt?, clientId? }`. 409 if someone else moved the job at the same moment. |
 | POST | `/tasks/generate` | `{ date }` makes that day's copies of repeating jobs. It's safe to call more than once. |
 
 - **Repeating jobs:** `repeat` is `DAILY` or `WEEKLY:MON,WED,FRI`. The repeating job is a template (list templates with `templates=1`). Call `/tasks/generate` each morning, or when the app opens.

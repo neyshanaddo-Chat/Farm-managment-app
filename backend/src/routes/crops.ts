@@ -5,7 +5,7 @@ import { h, forbidden, notFound, badRequest } from '../errors.js';
 import { assertFarmOrNone, assertRecordFarm, farmScope, isOwnerLevel, orgId } from '../access.js';
 import type { AuthUser } from '../auth.js';
 import { audit } from '../audit.js';
-import { dateOnly, qStr } from '../util.js';
+import { createOnce, dateOnly, qStr } from '../util.js';
 
 export const cropsRouter = Router();
 const manager = (u: AuthUser) => { if (!(isOwnerLevel(u) || u.role === 'MANAGER')) throw forbidden('Only owners and managers can change crops'); };
@@ -44,7 +44,7 @@ cropsRouter.post('/fields', h(async (req, res) => {
   const b = fieldBody.extend({ clientId: z.string().optional() }).parse(req.body);
   if (b.clientId) { const dup = await prisma.field.findUnique({ where: { clientId: b.clientId } }); if (dup && dup.organizationId === orgId(req.user)) return res.status(200).json(dup); }
   await assertFarmOrNone(req.user, b.farmId);
-  res.status(201).json(await prisma.field.create({ data: { ...b, organizationId: orgId(req.user) } }));
+  res.status(201).json(await createOnce(orgId(req.user), b.clientId, () => prisma.field.create({ data: { ...b, organizationId: orgId(req.user) } }), () => prisma.field.findUnique({ where: { clientId: b.clientId } })));
 }));
 cropsRouter.patch('/fields/:id', h(async (req, res) => {
   manager(req.user);
@@ -76,7 +76,7 @@ cropsRouter.post('/plantings', h(async (req, res) => {
   const f = await prisma.field.findUnique({ where: { id: b.fieldId } });
   await assertRecordFarm(req.user, f, 'Field');
   if (!(await prisma.cropType.findFirst({ where: { id: b.cropTypeId, organizationId: orgId(req.user) } }))) throw badRequest('Unknown crop type');
-  res.status(201).json(await prisma.planting.create({ data: { ...b, organizationId: orgId(req.user) } }));
+  res.status(201).json(await createOnce(orgId(req.user), b.clientId, () => prisma.planting.create({ data: { ...b, organizationId: orgId(req.user) } }), () => prisma.planting.findUnique({ where: { clientId: b.clientId } })));
 }));
 cropsRouter.patch('/plantings/:id', h(async (req, res) => {
   manager(req.user);
